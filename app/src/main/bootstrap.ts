@@ -15,6 +15,7 @@ import { hostResolverOptions } from '../shared/secure-dns.ts';
 import { app, Menu, session, webContents, type Session } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import * as inspector from 'node:inspector';
 import { brand } from '../shared/brand.ts';
 import { languageArguments, localeArguments } from '../shared/ui-language.ts';
 import { sameZoom } from '../shared/zoom.ts';
@@ -144,7 +145,8 @@ import { ImportEnabled } from '../domain/import/import.ts';
 import { SSLErrorOverrideAllowed } from '../domain/certificates/certificates.ts';
 import { DeveloperToolsAvailability } from '../domain/page-tools/page-tools.ts';
 import { PrivateModeAvailability } from '../domain/windows/private-windows.ts';
-import { startPolicies } from './start-policies.ts';
+import { startPolicies, switchesOffByPolicy } from './start-policies.ts';
+import { relaunch } from './relaunch.ts';
 import type { DataClient, DataServiceClient } from '../platform/electron/data-service-client.ts';
 import type { WebRequests } from './web-requests.ts';
 import type { Downloads } from './downloads.ts';
@@ -254,6 +256,12 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     new JsonFilePolicyCache(join(userData, 'policy-cache.json')),
   );
   policies.applyCached();
+  // Switches that the policies turn off go before Chromium reads them, as it starts.
+  const switchesOff = (): string[] =>
+    switchesOffByPolicy(policies, inspector.url() !== undefined).filter((name) =>
+      app.commandLine.hasSwitch(name),
+    );
+  for (const name of switchesOff()) app.commandLine.removeSwitch(name);
   const network = import('./network-policies.ts').then(
     (loaded) => {
       policies.define(loaded.networkPolicies);
@@ -321,6 +329,19 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
   marks['ready'] = Math.round(performance.now());
   await freshPolicies;
   marks['policies'] = Math.round(performance.now());
+  // A switch that only the fresh read turns off has taken effect: the browser starts again
+  // without it, once, as the cache keeps the policy for the next start.
+  const late = switchesOff();
+  if (late.length > 0) {
+    logger.warn('Starting again without switches that the policies turn off', { switches: late });
+    relaunch(
+      process.argv
+        .slice(1)
+        .filter((arg) => !late.some((name) => arg === `--${name}` || arg.startsWith(`--${name}=`))),
+    );
+    app.exit(0);
+    return;
+  }
   // The proxy, the sign-in of the system and the blocked addresses of the policies apply
   // before the first session of web content.
   const networkRules = (await network)?.networkRules(policies, logger);

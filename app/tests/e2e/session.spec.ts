@@ -110,9 +110,12 @@ function pageStateOf(browser: Browser, url: string): Promise<string | undefined>
   }, url);
 }
 
-/** How often the history of a profile counts a visit of an address. */
+/**
+ * How often the history of a profile counts a visit of an address. The browser may be writing
+ * the database at the same moment, so the read waits for it instead of failing as locked.
+ */
 function visitsOf(profile: string, url: string): number {
-  const database = new DatabaseSync(join(profile, 'data', 'profile.db'));
+  const database = new DatabaseSync(join(profile, 'data', 'profile.db'), { timeout: 5000 });
   try {
     const row = database.prepare('SELECT visit_count FROM places WHERE url = ?').get(url);
     return Number(row?.['visit_count'] ?? 0);

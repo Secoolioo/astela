@@ -302,6 +302,23 @@ describe('LinuxJsonPolicyProvider', () => {
       '/etc/astela/policies/managed/40-list.json',
     ]);
   });
+
+  it('says where a file is no valid JSON without quoting what it holds', async () => {
+    const io = new FakeIo();
+    const put = (path: string, text: string): void =>
+      void io.files.set(path, new TextEncoder().encode(text));
+    put('/p/managed/a.json', '{"ProxyServer": "http://user:secret@proxy",\n}');
+    put('/p/managed/b.json', '{"ProxyServer": secret}');
+    // A file that cannot be read, such as one without the right to read it, says so.
+    put('/p/managed/c.json', '{}');
+    io.readFile = (path) => (path.endsWith('c.json') ? undefined : io.files.get(path));
+    const { errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    expect(errors.map((e) => e.message)).toEqual([
+      'Invalid JSON at line 2, column 1',
+      'Invalid JSON',
+      'The file could not be read',
+    ]);
+  });
 });
 
 describe('Node adapters', () => {

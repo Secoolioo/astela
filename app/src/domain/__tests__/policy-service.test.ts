@@ -313,6 +313,27 @@ describe('PolicyService', () => {
     expect(service().policies.applyCached()).toBe(false);
   });
 
+  it('neither keeps sensitive policies in the cache nor takes them from it', async () => {
+    const write = vi.fn();
+    const forged = [value('UpdatePolicy', 0), value('UpdateURL', 'https://mirror.invalid/')];
+    const cache: PolicyCache = { read: () => forged, write };
+    const { policies, provider } = service(cache);
+    policies.applyCached();
+    expect(policies.getMandatory('UpdateURL')).toBeUndefined();
+    expect(policies.getMandatory('UpdatePolicy')?.value).toBe(0);
+    provider.result = { values: [], errors: [{ source: 'registry', message: 'denied' }] };
+    await policies.refresh();
+    expect(policies.getMandatory('UpdateURL')).toBeUndefined();
+    provider.result = {
+      values: [value('UpdatePolicy', 2), value('UpdateURL', 'https://mirror.example/')],
+      errors: [],
+    };
+    await policies.refresh();
+    expect(policies.getMandatory('UpdateURL')?.value).toBe('https://mirror.example/');
+    expect(write).toHaveBeenLastCalledWith([value('UpdatePolicy', 2)]);
+    policies.dispose();
+  });
+
   it('applies the policies that it learns later from the next read on', async () => {
     const ProxyMode = definePolicy({
       name: 'ProxyMode',

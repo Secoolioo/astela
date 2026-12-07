@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -963,5 +963,41 @@ test('writes a warning that --safe-mode has no effect yet', async () => {
     );
   } finally {
     await browser.close();
+  }
+});
+
+test('turns off remote debugging at the start once a policy turns off the developer tools', async () => {
+  const packaged = process.env['E2E_APP'];
+  test.skip(packaged === undefined, 'Starts the test package itself');
+  const profile = mkdtempSync(join(tmpdir(), 'e2e-switches-'));
+  const report = join(profile, 'report.json');
+  // The policy comes from the cache of the last start, as the sources of this machine have none.
+  writeFileSync(
+    join(profile, 'policy-cache.json'),
+    JSON.stringify([
+      {
+        name: 'DeveloperToolsAvailability',
+        value: 2,
+        level: 'mandatory',
+        scope: 'machine',
+        source: 'e2e',
+      },
+    ]),
+  );
+  try {
+    const args = [
+      `--user-data-dir=${profile}`,
+      '--remote-debugging-port=0',
+      `--smoke-test=${report}`,
+    ];
+    if (process.platform === 'linux' && process.getuid?.() === 0) args.unshift('--no-sandbox');
+    const child = spawn(packaged ?? '', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let output = '';
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    await new Promise((done) => child.once('exit', done));
+    expect(existsSync(report)).toBe(true);
+    expect(output).not.toContain('DevTools listening on');
+  } finally {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

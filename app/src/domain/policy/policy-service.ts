@@ -149,8 +149,18 @@ export class PolicyService implements Disposable {
     if (cached === undefined) {
       return false;
     }
-    this.apply(cached);
+    this.apply(this.cacheable(cached));
     return true;
+  }
+
+  /**
+   * The values that the cache keeps and gives back: not those of sensitive policies, such as
+   * the proxy or the address of updates, as the cache is a file of the profile that the user
+   * can change, and these policies hold only from a source of the machine.
+   * @param values - Values read from the sources or from the cache.
+   */
+  private cacheable(values: readonly RawPolicyValue[]): readonly RawPolicyValue[] {
+    return values.filter((value) => this.definitions.get(value.name)?.sensitive !== true);
   }
 
   private merge(results: readonly PolicyReadResult[]): readonly string[] {
@@ -162,9 +172,9 @@ export class PolicyService implements Disposable {
     }
     let raw: readonly RawPolicyValue[] = values;
     if (errors.length > 0 && values.length === 0 && this.cache !== undefined) {
-      raw = this.cache.read() ?? values;
+      raw = this.cacheable(this.cache.read() ?? values);
     } else {
-      this.cache?.write(values);
+      this.cache?.write(this.cacheable(values));
     }
     this.errorList = errors;
     const changed = this.apply(raw);
