@@ -165,11 +165,17 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
       return;
     }
     const certificate = code <= -200 && code > -300;
+    const refused = !certificate
+      ? undefined
+      : options.certificateRefusal === undefined
+        ? 'managed'
+        : options.certificateRefusal(contents, failed, name);
     setProblem(host, id, {
       kind: certificate ? 'certificate' : 'error',
       code: name,
       url: failed,
-      proceed: certificate && (options.certificateOverride?.() ?? false),
+      proceed: certificate && refused === undefined,
+      ...(refused === undefined ? {} : { refused }),
     });
   });
   // A page that a script opened may close itself; its tab goes with it. A tab that goes to

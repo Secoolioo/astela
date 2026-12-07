@@ -882,7 +882,8 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     router,
     logger,
     onContextMenu,
-    certificateOverride: () => policies.mandatoryValue(SSLErrorOverrideAllowed) !== false,
+    certificateRefusal: (contents, url, error) =>
+      web === undefined ? 'managed' : web.certificates.refusal(contents, url, error),
     // The pages of a site whose certificate the user accepted after the warning do not count
     // as secure.
     certificateException: (contents, url) => web?.certificates.covers(contents, url) === true,

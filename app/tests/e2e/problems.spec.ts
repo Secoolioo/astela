@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
@@ -372,6 +373,56 @@ test('warns about a certificate that is not trusted and continues only when aske
   }
 });
 
+test('offers no way past the warning on a site that asked for secure connections only', async () => {
+  const trusted = selfSignedCertificate('Astela strict');
+  const strict = createSecureServer(trusted, (_request, response) => {
+    response.setHeader('Strict-Transport-Security', 'max-age=600');
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Strict</title><p>Secure only</p>');
+  });
+  const other = createSecureServer(selfSignedCertificate(), (_request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Other</title><p>Behind the warning</p>');
+  });
+  const ports = await Promise.all(
+    [strict, other].map(
+      (secure) =>
+        new Promise<number>((done) =>
+          secure.listen(0, '127.0.0.1', () => done((secure.address() as AddressInfo).port)),
+        ),
+    ),
+  );
+  // Chromium connects the certificate of the list without a check, as it would a trusted one.
+  const spki = createHash('sha256')
+    .update(new X509Certificate(trusted.cert).publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('base64');
+  const browser = await launch([
+    '--host-resolver-rules=MAP strict.astela-e2e.net 127.0.0.1',
+    '--no-proxy-server',
+    `--ignore-certificate-errors-spki-list=${spki}`,
+  ]);
+  try {
+    const first = `https://strict.astela-e2e.net:${String(ports[0])}/`;
+    await open(browser, first);
+    const page = await waitForPage(browser, (current) => current === first);
+    await expect(page.getByText('Secure only')).toBeVisible();
+    // The site asked for secure connections only, on every port of its host.
+    const site = `strict.astela-e2e.net:${String(ports[1])}`;
+    await open(browser, `https://${site}/`);
+    const problem = browser.shell.getByRole('region', { name: "Your connection isn't private" });
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await expect(problem).toContainText(
+      `${site} asks for secure connections only, so the browser does not let you continue to it.`,
+    );
+    await expect(problem.getByText('Details')).toHaveCount(0);
+  } finally {
+    await browser.close();
+    await Promise.all(
+      [strict, other].map((secure) => new Promise<void>((done) => secure.close(() => done()))),
+    );
+  }
+});
+
 test('asks for the user name and password that a site wants, and signs in', async () => {
   const guarded = createServer((request, response) => {
     const expected = `Basic ${Buffer.from('tester:secret').toString('base64')}`;
@@ -405,6 +456,80 @@ test('asks for the user name and password that a site wants, and signs in', asyn
     await prompt.getByLabel('Password').fill('secret');
     await prompt.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByText('Signed in as tester')).toBeVisible();
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => guarded.close(() => done()));
+  }
+});
+
+test('lets the sign-in of another realm wait until the prompt that shows has closed', async () => {
+  const guarded = createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    if (request.url === '/') {
+      // The second realm asks once the first one's prompt shows.
+      response.end(`<!doctype html><title>Realms</title><iframe src="/first"></iframe>
+        <script>setTimeout(() => {
+          const frame = document.createElement('iframe');
+          frame.src = '/second';
+          document.body.append(frame);
+        }, 500);</script>`);
+      return;
+    }
+    response.statusCode = 401;
+    response.setHeader('WWW-Authenticate', `Basic realm="Fixture ${request.url?.slice(1) ?? ''}"`);
+    response.end('<!doctype html><title>Realm</title><p>Not signed in</p>');
+  });
+  await new Promise<void>((done) => guarded.listen(0, '127.0.0.1', done));
+  const { port } = guarded.address() as AddressInfo;
+  const browser = await launch();
+  try {
+    await browser.main.evaluate(({ app }) => {
+      const counted = globalThis as { fixtureLogins?: number };
+      counted.fixtureLogins = 0;
+      app.on('login', () => (counted.fixtureLogins = (counted.fixtureLogins ?? 0) + 1));
+    });
+    await open(browser, `http://127.0.0.1:${port}/`);
+    const overlay = await waitForPage(browser, (current) => current.startsWith('app://overlay'));
+    const prompt = overlay.getByRole('dialog', { name: 'Sign in' });
+    await expect(prompt).toContainText('Area: Fixture first');
+    await prompt.getByRole('textbox', { name: 'User name' }).fill('typed for the first');
+    await expect
+      .poll(() =>
+        browser.main.evaluate(() => (globalThis as { fixtureLogins?: number }).fixtureLogins),
+      )
+      .toBe(2);
+    await expect(prompt).toContainText('Area: Fixture first');
+    await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue(
+      'typed for the first',
+    );
+    // Whether Sign in of the second realm takes clicks the moment it shows, however late the
+    // test looks.
+    await overlay.evaluate(() => {
+      const record = globalThis as { fixtureSignIn?: boolean };
+      const root = [...document.querySelectorAll('*')].find(
+        (element) => element.shadowRoot,
+      )?.shadowRoot;
+      const observer = new MutationObserver(() => {
+        const dialog = root?.querySelector('form[role="dialog"]');
+        if (dialog?.textContent?.includes('Fixture second') !== true) return;
+        record.fixtureSignIn =
+          dialog.querySelector('button[type="submit"]')?.hasAttribute('disabled') === true;
+        observer.disconnect();
+      });
+      if (root !== undefined && root !== null) {
+        observer.observe(root, { subtree: true, childList: true, characterData: true });
+      }
+    });
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    // The second realm asks with empty fields, and its button takes clicks after a moment.
+    await expect(prompt).toContainText('Area: Fixture second');
+    await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue('');
+    await expect
+      .poll(() => overlay.evaluate(() => (globalThis as { fixtureSignIn?: boolean }).fixtureSignIn))
+      .toBe(true);
+    await expect(prompt.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
   } finally {
     await browser.close();
     await new Promise<void>((done) => guarded.close(() => done()));

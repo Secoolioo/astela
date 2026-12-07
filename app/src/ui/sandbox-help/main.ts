@@ -8,7 +8,11 @@ document.title = brand.productName;
 for (const element of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
   const key = element.dataset['i18n'];
   if (isMessageKey(key)) {
-    element.textContent = i18n.t(key, { product: brand.productName });
+    element.textContent = i18n.t(key, {
+      product: brand.productName,
+      // The rule of the AppArmor profile that the fix installs (`sandbox-help.ts`).
+      path: `/tmp/.mount_*/${brand.slug}`,
+    });
   }
 }
 

@@ -171,16 +171,22 @@ async function checkInternalPage(window: BrowserWindowController, errors: string
  */
 export function runSandboxHelpSmokeTest(contents: WebContents, reportPath: string): void {
   contents.once('did-finish-load', () => {
-    const report = {
-      ok: true,
-      mode: 'sandbox-help',
-      version: app.getVersion(),
-      packaged: app.isPackaged,
-      url: contents.getURL(),
-      errors: [],
-    };
-    writeReport(reportPath, report);
-    app.exit(0);
+    void contents
+      .executeJavaScript("document.querySelector('.hint')?.textContent ?? ''")
+      .catch(() => '')
+      .then((hint: unknown) => {
+        const report = {
+          ok: true,
+          mode: 'sandbox-help',
+          hint,
+          version: app.getVersion(),
+          packaged: app.isPackaged,
+          url: contents.getURL(),
+          errors: [],
+        };
+        writeReport(reportPath, report);
+        app.exit(0);
+      });
   });
 }
 

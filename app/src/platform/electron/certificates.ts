@@ -1,4 +1,5 @@
 import type { App, Certificate, Session, WebContents } from 'electron';
+import { isIP } from 'node:net';
 
 /** A certificate that Chromium did not trust for a host, and why. */
 export interface UntrustedCertificate {
@@ -19,6 +20,22 @@ export interface AcceptedCertificate extends UntrustedCertificate {
 }
 
 /**
+ * Why nobody may continue past the warning of a certificate: a policy (`managed`), a site
+ * that asks for secure connections only (`strict`), or a certificate that is revoked or broken
+ * (`broken`), as in Chromium.
+ */
+export type CertificateRefusal = 'managed' | 'strict' | 'broken';
+
+/** Errors past which nobody may continue: the certificate is revoked or broken. */
+const brokenErrors = new Set(['ERR_CERT_REVOKED', 'ERR_CERT_INVALID']);
+
+/** Top-level domains whose every site is on Chromium's preload list of HSTS. */
+const preloadedDomains = /\.(?:app|dev|page)\.?$/i;
+
+/** At most this many hosts of a session that asked for secure connections only. */
+const strictLimit = 1000;
+
+/**
  * Exceptions for certificates that the user accepted after the warning, for the rest of
  * the session. An exception holds for one host and one certificate, by its fingerprint, so
  * a site that shows another certificate later is refused again. It holds only in the
@@ -34,6 +51,11 @@ export class CertificateExceptions {
    * last one accepted; they stay after the exception ended, as such a page may still show.
    */
   private readonly accepted = new WeakMap<Session, Map<string, UntrustedCertificate>>();
+  /**
+   * The hosts of each session that asked for secure connections only with
+   * `Strict-Transport-Security` since the session began.
+   */
+  private readonly strict = new WeakMap<Session, Set<string>>();
   /** The certificate that each page was last refused. */
   private readonly refused = new WeakMap<WebContents, UntrustedCertificate>();
   private readonly mayOverride: () => boolean;
@@ -73,7 +95,10 @@ export class CertificateExceptions {
    */
   allow(contents: WebContents): boolean {
     const refused = this.refused.get(contents);
-    if (refused === undefined || !this.mayOverride()) return false;
+    if (refused === undefined) return false;
+    if (this.refusal(contents, `https://${refused.host}/`, refused.error) !== undefined) {
+      return false;
+    }
     mapOf(this.allowed, contents.session).set(keyOf(refused), refused);
     mapOf(this.accepted, contents.session).set(refused.host, refused);
     return true;
@@ -142,6 +167,64 @@ export class CertificateExceptions {
   forget(session: Session): void {
     this.allowed.delete(session);
     this.accepted.delete(session);
+    this.strict.delete(session);
+  }
+
+  /**
+   * Why people may not continue past the warning of a certificate, or `undefined` when they
+   * may: a policy forbids it, the certificate is revoked or broken, or the site asks for
+   * secure connections only, as its domain is on the preload list of HSTS or it sent
+   * `Strict-Transport-Security` in this session.
+   * @param contents - The page.
+   * @param url - The address that the warning is for.
+   * @param error - Chromium's name for the error, such as `ERR_CERT_AUTHORITY_INVALID`.
+   */
+  refusal(contents: WebContents, url: string, error: string): CertificateRefusal | undefined {
+    if (!this.mayOverride()) return 'managed';
+    if (brokenErrors.has(error)) return 'broken';
+    const name = hostnameOf(url);
+    if (preloadedDomains.test(name) || this.strict.get(contents.session)?.has(name) === true) {
+      return 'strict';
+    }
+    return undefined;
+  }
+
+  /**
+   * Notes a site that asks for secure connections only, as a response over https tells with
+   * `Strict-Transport-Security`, or that no longer asks, with `max-age=0`. A response that
+   * came with a certificate that the user accepted counts for nothing, and so does one from an
+   * IP address, as in Chromium.
+   * @param contents - The page that the response is for, if any.
+   * @param url - The address of the response.
+   * @param headers - The headers of the response.
+   */
+  noteStrictTransport(
+    contents: WebContents | undefined,
+    url: string,
+    headers: Readonly<Record<string, readonly string[]>> | undefined,
+  ): void {
+    if (contents === undefined || !/^https:/i.test(url) || headers === undefined) return;
+    const header = Object.entries(headers).find(
+      ([name]) => name.toLowerCase() === 'strict-transport-security',
+    )?.[1][0];
+    const maxAge = header === undefined ? null : /max-age\s*=\s*"?(\d+)/i.exec(header);
+    if (maxAge === null || this.accepted.get(contents.session)?.has(hostOf(url)) === true) {
+      return;
+    }
+    const name = hostnameOf(url);
+    if (isIP(name.replace(/^\[|\]$/g, '')) !== 0) return;
+    let hosts = this.strict.get(contents.session);
+    if (maxAge[1] === '0') {
+      hosts?.delete(name);
+      return;
+    }
+    if (hosts === undefined) {
+      hosts = new Set();
+      this.strict.set(contents.session, hosts);
+    }
+    hosts.delete(name);
+    hosts.add(name);
+    if (hosts.size > strictLimit) hosts.delete(hosts.values().next().value ?? '');
   }
 }
 
@@ -167,6 +250,15 @@ function keyOf(certificate: UntrustedCertificate): string {
 function hostOf(url: string): string {
   try {
     return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** The host name of an address, without its port. */
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
   } catch {
     return url;
   }

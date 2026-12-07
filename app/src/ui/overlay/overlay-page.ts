@@ -754,7 +754,15 @@ export class OverlayPage extends LitElement {
                 : (nameOf(next) ?? this.pageTitle);
     if (next === null) return;
     if (next.kind === 'screen') this.chosen = undefined;
-    if (next.kind === 'permission') this.arm(next.id);
+    if (next.kind === 'permission') {
+      this.arm((now) => now?.kind === 'permission' && now.id === next.id);
+    }
+    if (next.kind === 'login' && previous?.kind !== 'login') {
+      // A sign-in that opens anew counts as another one, so the moment of an earlier one does
+      // not arm it.
+      const shown = this.opened;
+      this.arm((now) => now?.kind === 'login' && this.opened === shown);
+    }
     if (next.kind === 'notice') void this.updateComplete.then(() => this.measureNotice(next));
     // A dialog of a page gives its field or OK the focus, as in other browsers: Enter answers it.
     if (next.kind === 'dialog' && (previous?.kind !== 'dialog' || previous.id !== next.id)) {
@@ -853,11 +861,14 @@ export class OverlayPage extends LitElement {
     if (this.content === null) void this.bridge?.invoke('overlay.exited', {});
   }
 
-  /** Lets the buttons of a question take clicks once it has shown for a moment. */
-  private arm(id: number): void {
+  /**
+   * Lets the buttons of a question or a sign-in take clicks once it has shown for a moment.
+   * @param still - Whether what shows then is still what showed.
+   */
+  private arm(still: (content: Content | null) => boolean): void {
     this.armed = false;
     setTimeout(() => {
-      if (this.content?.kind === 'permission' && this.content.id === id) this.armed = true;
+      if (still(this.content)) this.armed = true;
     }, armDelay);
   }
 
@@ -1067,9 +1078,11 @@ export class OverlayPage extends LitElement {
           <span>${this.t('overlay.password')}</span>
           <input name="password" type="password" autocomplete="current-password" maxlength="1024" />
         </label>
-        <div class="buttons">
+        <div class="buttons" ?data-arming=${!this.armed}>
           <button type="button" @click=${this.close}>${this.t('overlay.cancel')}</button>
-          <button type="submit" class="primary">${this.t('overlay.signIn')}</button>
+          <button type="submit" class="primary" ?disabled=${!this.armed}>
+            ${this.t('overlay.signIn')}
+          </button>
         </div>
       </form>`;
   }
@@ -1491,7 +1504,7 @@ export class OverlayPage extends LitElement {
     // The page cannot submit forms; the browser process gets the values instead.
     event.preventDefault();
     const form = event.currentTarget;
-    if (!(form instanceof HTMLFormElement)) return;
+    if (!(form instanceof HTMLFormElement) || !this.armed) return;
     const value = (name: string): string => {
       const field = form.elements.namedItem(name);
       return field instanceof HTMLInputElement ? field.value : '';

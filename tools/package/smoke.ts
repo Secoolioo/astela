@@ -30,6 +30,8 @@ interface Brand {
 interface Report {
   readonly ok: boolean;
   readonly mode?: string;
+  /** The hint below the fix of the sandbox help page. */
+  readonly hint?: string;
   readonly version: string;
   readonly packaged: boolean;
   readonly rendererSandboxed: boolean | 'unknown';
@@ -377,6 +379,12 @@ async function main(): Promise<void> {
       run('chmod', ['+x', pkg]);
       const report = await selfTest(pkg);
       if (report.mode !== 'sandbox-help') throw new Error('Expected the sandbox help mode');
+      // The page says whom the fix allows the sandbox: every program at the path, for everyone.
+      if (report.hint?.includes(`/tmp/.mount_*/${brand.slug}`) !== true) {
+        throw new Error(
+          `The sandbox help does not name the scope of its fix: ${report.hint ?? ''}`,
+        );
+      }
       break;
     }
     case 'deb': {
