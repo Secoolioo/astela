@@ -2,6 +2,58 @@
 
 All notable changes are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org); prereleases (`-beta.N`) are published on the beta channel.
 
+## [0.1.0-beta.7] - 2026-12-07
+
+The seventh beta brings tab groups, split view, sleeping tabs, workspaces and a command palette (`Ctrl+K`), a reader view, picture in picture, new layouts and a site information panel. Administrators get policies for proxies and for URL block and allow lists, and a published policy reference. Several hardenings of policies, certificate warnings and sign-in prompts are listed under Security. Installed copies of 0.1.0-beta.6 receive it as an update.
+
+### Fixes
+
+- Policies: a running browser follows the update policies at once, when a window gets the focus and every 15 minutes, and `UpdatePolicy` `0` stops a running download and drops a downloaded update. Values in Chrome's formats are accepted, a managed value stays locked, every policy value that does not apply is logged and named on the settings page, and About in the browser menu shows the state of updates with **Check for updates**.
+- Privacy: the browser downloads no spell-check dictionaries on Windows and Linux, keeps the files of a profile private to their owner on Linux and macOS, and sends the user agent and client hints of Chrome. The shield counts the blocked requests of the page on screen.
+- Pop-ups: a pop-up that no click opened is blocked, and a pop-up that is allowed gets the size and frame it asks for.
+- Page dialogs: dialogs of a page and questions of the browser stay in their own tab, a page that asks again and again can be stopped, and closing, reloading or leaving a page in which you typed asks first. Reopen closed tab brings back the history and the typed text of the tab.
+- Private windows: a private window closes with its last tab; while its downloads run, it asks first whether to keep downloading or cancel them.
+- Media: sound plays only after a click, as in other browsers; the browser asks which security key or passkey to use; a page that needs protected video or music, which cannot play yet, shows a sign in the address bar that explains why; and web features that cannot work are turned off. A notice names the site for a moment when a page takes the whole screen or the pointer.
+- Keyboard: Tab and Shift+Tab move through the toolbar, the page and its frames; F6 moves between the toolbar, the page and the address bar on Windows and Linux; the arrow keys, Home, End, Enter, Space and Delete work in the tab strip; and the setup guide and the bookmarks page can be used with the keyboard alone.
+- Developer tools: closing them with their key no longer ends the browser on Windows.
+- Downloads: a canceled download that is tried again is saved under its own name.
+- Permissions: the question of a site that asks again right after its first question closed is kept.
+- Tabs: the new tab page is called a new tab until its title comes, instead of showing its address.
+- Start: the browser's own pages load again after the network service restarts.
+
+### Features
+
+- Tab groups: tabs can be put in named, colored groups that collapse and come back after a restart.
+- Split view: two tabs can be shown side by side.
+- Sleeping tabs: a tab can be put to sleep from its menu or after a time, and wakes when it shows.
+- Workspaces: named sets of tabs are kept per window, and you can switch between them.
+- Session: each tab comes back with its back and forward history, and the active tab with its scroll position and what you typed into its fields; windows come back in full screen, and after a crash the last session comes back at the next start.
+- Command palette: `Ctrl+K` finds and runs commands, and opens tabs, bookmarks, history and settings.
+- Reader view: the article of a page shows in a reader view that follows the look of the browser.
+- Picture in picture: a playing video can be shown in picture in picture from the address bar and the menus.
+- Site information: shows the connection, the certificate, the permissions and the data of a site.
+- Layouts: choose Classic, Compact, Zen or Vertical in the settings or the setup guide; the address bar can sit in one row with the tabs, and the tabs and the toolbar can hide until you need them.
+- Menus: the browser menu, the bookmark star and bookmark folders open as popovers; the lines and surfaces of the dark mode are calmer.
+- Enterprise policies: the proxy policies (ProxyMode, ProxyServer, ProxyPacUrl and ProxyBypassList), AuthServerAllowlist, URLBlocklist and URLAllowlist apply. Proxy and authentication policies apply only from machine-wide mandatory sources.
+- Save as PDF: a new command under More tools in the browser menu, in the File menu on macOS and in the command palette saves a page as a PDF, on the paper size of your region.
+- Windows: **Close window** (`Ctrl+Shift+W`, `Command+Shift+W` on macOS) closes a window with all its tabs.
+- Context menus: Save image, video and audio as ask where to save the file; streamed media that cannot be saved is greyed out.
+- Administrators: a guide in `docs/admin` describes the packages for Windows, macOS and Linux, how each is updated, and how to manage the browser with policies, with a reference of every policy.
+
+### Performance
+
+- Start: the rows of the settings page and the stand-in answers, and the main process code that the first window does not need, load when they are first used.
+
+### Security
+
+- Windows: `reg.exe` starts from `C:\Windows\System32`; the folder that `SystemRoot` names counts only where Windows lives elsewhere, so a changed environment cannot redirect it.
+- Policy cache: sensitive policies (proxy, update address, search address, encrypted DNS and AuthServerAllowlist) are kept out of the policy cache, and none is taken from it.
+- Policy files: a policy file that is no valid JSON is reported with its line and column, without quoting what it holds, and a file that cannot be read is reported as unreadable.
+- Command line: the switches for remote debugging and for ignoring certificate errors are dropped when DeveloperToolsAvailability is 2 or SSLErrorOverrideAllowed is false.
+- Certificate warnings: there is no way past a warning for a revoked or invalid certificate, or on a site that asked for secure connections only (HSTS, and the `.app`, `.dev` and `.page` domains).
+- Sign-in prompts: a prompt for another site or realm waits instead of replacing the one shown, opens with empty fields and accepts Sign in only after a short moment.
+- AppImage: the help page for the sandbox says that the AppArmor fix allows namespaces to every program under its path, for every user.
+
 ## [0.1.0-beta.6] - 2026-11-12
 
 The sixth beta gives the browser its new logo and a calmer, more modern look. Tabs show the icons of their pages, move smoothly and can be dragged, pinned and muted; the address bar shows the site first, says how secure its connection is and suggests open tabs, bookmarks and visited pages; and the window controls move into the top row of the browser. Installed copies of 0.1.0-beta.5 receive it as an update.
