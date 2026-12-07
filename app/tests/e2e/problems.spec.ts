@@ -411,6 +411,60 @@ test('asks for the user name and password that a site wants, and signs in', asyn
   }
 });
 
+test('lets the sign-in of another realm wait until the prompt that shows has closed', async () => {
+  const guarded = createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    if (request.url === '/') {
+      // The second realm asks once the first one's prompt shows.
+      response.end(`<!doctype html><title>Realms</title><iframe src="/first"></iframe>
+        <script>setTimeout(() => {
+          const frame = document.createElement('iframe');
+          frame.src = '/second';
+          document.body.append(frame);
+        }, 500);</script>`);
+      return;
+    }
+    response.statusCode = 401;
+    response.setHeader('WWW-Authenticate', `Basic realm="Fixture ${request.url?.slice(1) ?? ''}"`);
+    response.end('<!doctype html><title>Realm</title><p>Not signed in</p>');
+  });
+  await new Promise<void>((done) => guarded.listen(0, '127.0.0.1', done));
+  const { port } = guarded.address() as AddressInfo;
+  const browser = await launch();
+  try {
+    await browser.main.evaluate(({ app }) => {
+      const counted = globalThis as { fixtureLogins?: number };
+      counted.fixtureLogins = 0;
+      app.on('login', () => (counted.fixtureLogins = (counted.fixtureLogins ?? 0) + 1));
+    });
+    await open(browser, `http://127.0.0.1:${port}/`);
+    const overlay = await waitForPage(browser, (current) => current.startsWith('app://overlay'));
+    const prompt = overlay.getByRole('dialog', { name: 'Sign in' });
+    await expect(prompt).toContainText('Area: Fixture first');
+    await prompt.getByRole('textbox', { name: 'User name' }).fill('typed for the first');
+    await expect
+      .poll(() =>
+        browser.main.evaluate(() => (globalThis as { fixtureLogins?: number }).fixtureLogins),
+      )
+      .toBe(2);
+    await expect(prompt).toContainText('Area: Fixture first');
+    await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue(
+      'typed for the first',
+    );
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    // The second realm asks with empty fields, and its button takes clicks after a moment.
+    await expect(prompt).toContainText('Area: Fixture second');
+    await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue('');
+    await expect(prompt.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    await expect(prompt.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => guarded.close(() => done()));
+  }
+});
+
 test('lets the sign-in prompt leave the window as it showed, with what was typed into it', async () => {
   const guarded = createServer((request, response) => {
     const expected = `Basic ${Buffer.from('tester:secret').toString('base64')}`;

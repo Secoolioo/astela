@@ -8,13 +8,21 @@ import { overlayBySender, overlayOf, questionKeys, track } from './overlays.ts';
 /** Answers a site's question for a user name and password; no arguments cancel it. */
 type Answer = (username?: string, password?: string) => void;
 
-/** The answers that the open sign-in prompt of each overlay waits for. */
-const waiting = new WeakMap<WindowOverlay, { key: string; answers: Answer[] }>();
+/**
+ * The answers that the open sign-in prompt of each overlay waits for, and the requests of
+ * other sites, realms or proxies that wait until it has closed.
+ */
+const waiting = new WeakMap<
+  WindowOverlay,
+  { key: string; answers: Answer[]; later: (() => void)[] }
+>();
 let connected = false;
 
 /**
  * Asks for the user name and password that a site or a proxy wants, in the window's
  * overlay. Requests for the same host and realm share one prompt; closing it cancels them.
+ * A request for another host, realm or proxy waits until the prompt has closed, so that it
+ * cannot take its place while someone types into it.
  * @param window - The window of the page that made the request.
  * @param contents - The tab of the page. A tab in the background asks once it shows, not over
  *   the tab in front of it.
@@ -64,11 +72,17 @@ export function askForLogin(
   const host = info.port > 0 ? `${info.host}:${info.port}` : info.host;
   const key = `${String(info.isProxy)}|${host}|${info.realm}`;
   const open = waiting.get(target);
-  if (open?.key === key && target.content?.kind === 'login') {
-    open.answers.push(answer);
+  if (open !== undefined && target.content?.kind === 'login') {
+    if (open.key === key) open.answers.push(answer);
+    else {
+      open.later.push(() => {
+        if (contents.isDestroyed()) answer();
+        else askForLogin(window, contents, details, info, answer, overlay, router);
+      });
+    }
     return;
   }
-  const prompt = { key, answers: [answer] };
+  const prompt = { key, answers: [answer], later: [] as (() => void)[] };
   const pane = window.paneOf(contents);
   target.open(
     {
@@ -88,6 +102,8 @@ export function askForLogin(
       onClose: () => {
         if (waiting.get(target) === prompt) waiting.delete(target);
         for (const cancel of prompt.answers) cancel();
+        // The overlay asks again once it has closed.
+        if (prompt.later.length > 0) setTimeout(() => prompt.later.forEach((ask) => ask()), 0);
       },
     },
   );
