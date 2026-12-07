@@ -81,13 +81,34 @@ for image in ubuntu:22.04 ubuntu:24.04 debian:12 debian:13; do
     docker exec -e DEBIAN_FRONTEND=noninteractive repo-test bash -c \
       "refresh() { for _ in 1 2; do apt-get update -qq >/dev/null 2>&1 && return; sleep 20; done; apt-get update -qq >/dev/null; }; retry() { for _ in 1 2; do \"\$@\" && return; sleep 30; refresh; done; \"\$@\"; }; $1"
   }
-  # A download that stalls ends after 30 seconds instead of 120 and is tried again.
-  inside "echo 'Acquire::Retries \"5\"; Acquire::http::Timeout \"30\"; Acquire::https::Timeout \"30\";' >/etc/apt/apt.conf.d/80-retries"
+  # A download that stalls ends after 30 seconds instead of 120 and is tried again. The image
+  # deletes what apt fetched each time apt reads the lists; without that, a new try goes on where
+  # the last one stopped.
+  inside "echo 'Acquire::Retries \"5\"; Acquire::http::Timeout \"30\"; Acquire::https::Timeout \"30\";' >/etc/apt/apt.conf.d/80-retries && rm -f /etc/apt/apt.conf.d/docker-clean"
   if [ -n "$ubuntu_mirror" ]; then
     inside "sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#$ubuntu_mirror#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true"
   fi
   publish 0
   part "$image: install beta.1"
+  # apt ends a download that stalls, but not one that only trickles: on 2026-12-07 the packages
+  # for ubuntu:22.04 took 26 minutes from the Azure mirror, and the job ran out of time. So they
+  # are fetched first, for at most five minutes a try, and an Ubuntu container turns from the
+  # Azure mirror to the archive for the next try.
+  fetched=no
+  for try in 1 2 3; do
+    if [ "$try" != 1 ]; then
+      part "$image: fetch the packages again"
+      sleep 20
+      case $ubuntu_mirror in
+        *azure.archive.ubuntu.com*) inside "sed -i 's#$ubuntu_mirror#http://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true" ;;
+      esac
+    fi
+    inside "timeout 300 bash -c 'apt-get update -qq && apt-get install -y -qq --download-only /packages/*.deb' >/dev/null" && { fetched=yes; break; }
+  done
+  if [ "$fetched" = no ]; then
+    echo "The packages for $image could not be fetched in three tries of five minutes each" >&2
+    exit 1
+  fi
   inside "refresh && retry env ${env_prefix}_REPO_URL=$base apt-get install -y -qq /packages/*.deb >/dev/null"
   check "$image installs beta.1 from its file" "0.0.1~beta.1" "$(inside "dpkg-query -W -f='\${Version}' $slug")"
   check "$image registers the beta repository" "Suites: beta" "$(inside "grep Suites /etc/apt/sources.list.d/$slug.sources")"
