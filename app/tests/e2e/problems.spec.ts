@@ -451,11 +451,32 @@ test('lets the sign-in of another realm wait until the prompt that shows has clo
     await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue(
       'typed for the first',
     );
+    // Whether Sign in of the second realm takes clicks the moment it shows, however late the
+    // test looks.
+    await overlay.evaluate(() => {
+      const record = globalThis as { fixtureSignIn?: boolean };
+      const root = [...document.querySelectorAll('*')].find(
+        (element) => element.shadowRoot,
+      )?.shadowRoot;
+      const observer = new MutationObserver(() => {
+        const dialog = root?.querySelector('form[role="dialog"]');
+        if (dialog?.textContent?.includes('Fixture second') !== true) return;
+        record.fixtureSignIn = dialog
+          .querySelector('button[type="submit"]')
+          ?.hasAttribute('disabled');
+        observer.disconnect();
+      });
+      if (root !== undefined) {
+        observer.observe(root, { subtree: true, childList: true, characterData: true });
+      }
+    });
     await prompt.getByRole('button', { name: 'Cancel' }).click();
     // The second realm asks with empty fields, and its button takes clicks after a moment.
     await expect(prompt).toContainText('Area: Fixture second');
     await expect(prompt.getByRole('textbox', { name: 'User name' })).toHaveValue('');
-    await expect(prompt.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    await expect
+      .poll(() => overlay.evaluate(() => (globalThis as { fixtureSignIn?: boolean }).fixtureSignIn))
+      .toBe(true);
     await expect(prompt.getByRole('button', { name: 'Sign in' })).toBeEnabled();
     await prompt.getByRole('button', { name: 'Cancel' }).click();
     await expect(prompt).toBeHidden();
