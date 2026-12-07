@@ -873,7 +873,15 @@ test('shows the hidden rows for popovers, native menus and a new site, and turns
     expect(await shown()).toBe(true);
     await closeRecordedMenu(browser);
     await expect.poll(shown).toBe(false);
-    // Another site in the tab shows the rows for a moment.
+    // Another site in the tab shows the rows for a moment. A slow machine can miss that moment
+    // between two looks at the state, so the shell records when it shows them.
+    await browser.shell.evaluate(() => {
+      const host = document.querySelector('app-shell');
+      if (!(host instanceof HTMLElement)) return;
+      new MutationObserver(() => {
+        if (host.dataset['rows'] === 'revealed') Reflect.set(window, 'revealed', true);
+      }).observe(host, { attributes: true, attributeFilter: ['data-rows'] });
+    });
     const start = Date.now();
     await browser.main.evaluate(({ webContents }, address) => {
       void webContents
@@ -881,7 +889,9 @@ test('shows the hidden rows for popovers, native menus and a new site, and turns
         .find((contents) => contents.getURL().endsWith('/rows.html'))
         ?.loadURL(address);
     }, `http://two.test:${port}/rows.html`);
-    await expect.poll(shown).toBe(true);
+    await expect
+      .poll(() => browser.shell.evaluate(() => Reflect.get(window, 'revealed') === true))
+      .toBe(true);
     await expect.poll(shown, { timeout: 5000 }).toBe(false);
     expect(Date.now() - start).toBeGreaterThanOrEqual(1500);
     // The key that people gave the command turns the hiding off: the rows show for good.
