@@ -23,6 +23,8 @@ export interface TabProblem {
   readonly code: string;
   readonly url: string;
   readonly proceed: boolean;
+  /** Why nobody may continue past the warning of a certificate. */
+  readonly refused?: 'managed' | 'strict' | 'broken';
 }
 
 /** The state of one tab. */

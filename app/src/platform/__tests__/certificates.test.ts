@@ -41,6 +41,53 @@ describe('CertificateExceptions', () => {
     expect(refuse(app, page, 'https://other.example/', 'sha256/one')).toBe(false);
   });
 
+  it('lets nobody past a revoked or broken certificate or on a site that asks for HTTPS only', () => {
+    const exceptions = new CertificateExceptions(() => true);
+    const page = { id: 12, session: {} } as unknown as WebContents;
+    const other = { id: 13, session: {} } as unknown as WebContents;
+    const site = 'https://device.example/';
+    expect(exceptions.refusal(page, site, 'ERR_CERT_AUTHORITY_INVALID')).toBeUndefined();
+    expect(exceptions.refusal(page, site, 'ERR_CERT_REVOKED')).toBe('broken');
+    expect(exceptions.refusal(page, site, 'ERR_CERT_INVALID')).toBe('broken');
+    expect(exceptions.refusal(page, 'https://shop.app/', 'ERR_CERT_DATE_INVALID')).toBe('strict');
+    const strict = { 'Strict-Transport-Security': ['max-age=31536000'] };
+    exceptions.noteStrictTransport(page, 'https://device.example:8443/a', strict);
+    expect(exceptions.refusal(page, site, 'ERR_CERT_AUTHORITY_INVALID')).toBe('strict');
+    // The note stays in the session of the page, and http or max-age=0 do not count.
+    expect(exceptions.refusal(other, site, 'ERR_CERT_AUTHORITY_INVALID')).toBeUndefined();
+    exceptions.noteStrictTransport(other, 'http://device.example/', strict);
+    // Chromium takes no note of an IP address, such as of a device in the own network.
+    exceptions.noteStrictTransport(other, 'https://192.168.1.5/', strict);
+    exceptions.noteStrictTransport(other, 'https://[::1]:8443/', strict);
+    expect(exceptions.refusal(other, 'https://192.168.1.5/', 'ERR_CERT_AUTHORITY_INVALID')).toBe(
+      undefined,
+    );
+    expect(exceptions.refusal(other, 'https://[::1]/', 'ERR_CERT_AUTHORITY_INVALID')).toBe(
+      undefined,
+    );
+    expect(exceptions.refusal(other, site, 'ERR_CERT_AUTHORITY_INVALID')).toBeUndefined();
+    exceptions.noteStrictTransport(page, site, { 'strict-transport-security': ['max-age=0'] });
+    expect(exceptions.refusal(page, site, 'ERR_CERT_AUTHORITY_INVALID')).toBeUndefined();
+    expect(new CertificateExceptions(() => false).refusal(page, site, 'ERR_CERT_REVOKED')).toBe(
+      'managed',
+    );
+  });
+
+  it('takes no note of a site that asks for HTTPS only with a certificate that was accepted', () => {
+    const app = new EventEmitter();
+    const exceptions = new CertificateExceptions(() => true);
+    exceptions.attach(app as unknown as App);
+    const page = { id: 14, session: {} } as unknown as WebContents;
+    refuse(app, page, 'https://device.example/', 'sha256/one');
+    expect(exceptions.allow(page)).toBe(true);
+    exceptions.noteStrictTransport(page, 'https://device.example/', {
+      'Strict-Transport-Security': ['max-age=600'],
+    });
+    expect(exceptions.refusal(page, 'https://device.example/', 'ERR_CERT_AUTHORITY_INVALID')).toBe(
+      undefined,
+    );
+  });
+
   it('does not remember the certificates of embedded frames', () => {
     const app = new EventEmitter();
     const exceptions = new CertificateExceptions(() => true);

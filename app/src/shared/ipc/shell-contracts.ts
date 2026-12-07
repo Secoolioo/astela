@@ -18,13 +18,16 @@ export const Done = v.null();
  * not trusted (`certificate`), its site has no secure connection (`insecure`), or its
  * renderer is gone (`crashed`). `code` is Chromium's
  * name for the cause, such as `ERR_CONNECTION_REFUSED`; `proceed` tells whether the user
- * may continue to the page after the warning.
+ * may continue to the page after the warning, and `refused` why not past a certificate: a
+ * policy (`managed`), a site that asks for secure connections only (`strict`), or a certificate
+ * that is revoked or broken (`broken`).
  */
 export const TabProblem = v.strictObject({
   kind: v.picklist(['error', 'certificate', 'insecure', 'crashed']),
   code: v.pipe(v.string(), v.regex(/^[A-Z0-9_]{1,64}$/)),
   url: v.pipe(v.string(), v.maxLength(8192)),
   proceed: v.boolean(),
+  refused: v.optional(v.picklist(['managed', 'strict', 'broken'])),
 });
 /** Why a tab shows no page. */
 export type TabProblem = v.InferOutput<typeof TabProblem>;

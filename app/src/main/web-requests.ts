@@ -238,6 +238,14 @@ export function webRequests(options: WebRequestOptions): WebRequests {
   // come from requests, which wait for this code, so none comes before it.
   const certificates = new CertificateExceptions(options.certificateOverride);
   certificates.attach(options.app);
+  // Sites that ask for secure connections only offer no way past a certificate warning.
+  pipeline.add({
+    beforeRequest: () => undefined,
+    headersReceived: (details) => {
+      certificates.noteStrictTransport(details.webContents, details.url, details.responseHeaders);
+      return undefined;
+    },
+  });
   // With this switch, Chromium connects whatever certificate a site shows, as tests do.
   const certificateLog = new CertificateLog(
     options.app.commandLine.hasSwitch('ignore-certificate-errors'),
