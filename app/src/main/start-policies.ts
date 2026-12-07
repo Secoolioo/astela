@@ -1,4 +1,5 @@
 import type { PolicyDefinition } from '../domain/policy/policy.ts';
+import type { PolicyService } from '../domain/policy/policy-service.ts';
 import { settingPolicies } from '../domain/settings/settings-service.ts';
 import { updatePolicies } from '../domain/updates/update-policies.ts';
 import { SetupGuideEnabled } from '../domain/setup/setup-guide.ts';
@@ -25,3 +26,23 @@ export const startPolicies: readonly PolicyDefinition<unknown>[] = [
   PrivateModeAvailability,
   DefaultBrowserSettingEnabled,
 ];
+
+/**
+ * The switches of the command line that the policies turn off, as they would go round them:
+ * remote debugging once the developer tools are off, and accepting every certificate once
+ * nobody may continue past a certificate warning. A process whose Node inspector is open
+ * keeps them, as whoever opened it controls the process anyway; only test builds let it open.
+ * @param policies - The policies that apply.
+ * @param inspected - Whether the Node inspector of the process is open.
+ */
+export function switchesOffByPolicy(policies: PolicyService, inspected: boolean): string[] {
+  if (inspected) return [];
+  return [
+    ...(policies.mandatoryValue(DeveloperToolsAvailability) === 2
+      ? ['remote-debugging-port', 'remote-debugging-pipe']
+      : []),
+    ...(policies.mandatoryValue(SSLErrorOverrideAllowed) === false
+      ? ['ignore-certificate-errors', 'ignore-certificate-errors-spki-list']
+      : []),
+  ];
+}

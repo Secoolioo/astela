@@ -74,6 +74,7 @@ Electron fuses will be set through electron-builder's `electronFuses` option and
 | `grantFileProtocolExtraPrivileges`      | `false` | `file://` pages get no extra privileges.                      |
 
 - Cookie encryption is enabled from the first release, because turning it on is a one-way change.
+- Chromium's switches `--remote-debugging-port`, `--remote-debugging-pipe`, `--ignore-certificate-errors` and `--ignore-certificate-errors-spki-list` stay open in the shipped package, but the policies that they would go round take them away: `DeveloperToolsAvailability` `2` and `SSLErrorOverrideAllowed` `false` ([enterprise](enterprise.md#implementation-status)). A process with an open Node inspector, which only the test build allows, keeps them.
 - End-to-end tests need the `enableNodeCliInspectArguments` fuse, so they will run on a test build that differs from the shipped package in that one fuse only. The shipped package will be verified by its built-in self-test (`--smoke-test`) and by reading back its fuses (see [testing](testing.md)).
 
 ## Process isolation
