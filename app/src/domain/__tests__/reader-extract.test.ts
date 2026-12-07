@@ -76,6 +76,10 @@ const story = (extra = ''): string =>
   <div id="comments"><p>${prose(40, 'comment')}</p></div>
   <footer><p>${prose(20, 'footer')}</p></footer></body>`;
 
+/** A section of an encyclopedia with a heading and two paragraphs. */
+const section = (name: string): string =>
+  `<section><h2>${name}</h2><p>${prose(70, `${name}a`)}</p><p>${prose(70, `${name}b`)}</p></section>`;
+
 describe('findArticle', () => {
   it('picks the article over a sidebar and comments with more links', () => {
     const links = Array.from(
@@ -347,6 +351,51 @@ describe('findArticle', () => {
     );
     expect(runsWith(found, 'bad').find((run) => run.text.includes('bad'))?.link).toBeUndefined();
     expect(found.words).toBeGreaterThan(180);
+  });
+
+  it('reads every section of an article over a long list of references', () => {
+    const references = Array.from(
+      { length: 40 },
+      (_, index) => `<li><cite class="citation">${prose(14, `ref${String(index)}`)}</cite></li>`,
+    ).join('');
+    const found = articleOf(
+      `<body><div id="mw-content-text"><div class="mw-parser-output">
+      <section><p>${prose(70, 'lead')}</p></section>${section('history')}${section('geography')}
+      <section><h2>References</h2><div class="reflist"><ol class="references">${references}</ol></div>
+      </section></div></div></body>`,
+    );
+    const all = texts(found.blocks).join(' ');
+    for (const word of ['lead', 'historya', 'historyb', 'geographya', 'geographyb']) {
+      expect(all).toContain(word);
+    }
+    expect(all).not.toContain('ref1');
+  });
+
+  it('reads paragraphs that each sit in their own wrapper next to teaser links', () => {
+    const teaser = `<span><a href="https://news.example/more">${prose(8, 'teaser')}</a></span>`;
+    const paragraphs = Array.from(
+      { length: 7 },
+      (_, index) =>
+        `<div><div><div class="RichText"><p>${prose(50, `part${String(index)}`)}</p></div></div></div>${teaser}`,
+    ).join('');
+    const found = articleOf(
+      `<body><article><div class="article-section">${paragraphs}</div></article></body>`,
+    );
+    const all = texts(found.blocks).join(' ');
+    for (let index = 0; index < 7; index += 1) expect(all).toContain(`part${String(index)}`);
+  });
+
+  it('reads a flat article as before, without the lists and links around it', () => {
+    const found = articleOf(
+      story('<ul><li>One point of the story</li><li>Another point</li></ul>'),
+    );
+    expect(texts(found.blocks)).toEqual([
+      prose(60, 'alpha'),
+      prose(60, 'beta'),
+      prose(60, 'gamma'),
+      'One point of the story',
+      'Another point',
+    ]);
   });
 
   it('finds no article on a page with less than 250 characters of text', () => {
