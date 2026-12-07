@@ -186,8 +186,9 @@ test('writes the size of a small download in bytes, in English and in German', a
       await address.press('Enter');
       const page = await waitForPage(browser, (url) => url === `${origin}/`);
       await page.getByRole('link', { name: 'Note' }).click();
-      await expect.poll(() => existsSync(join(folder, 'note.txt'))).toBe(true);
-      expect(statSync(join(folder, 'note.txt')).size).toBe(79);
+      // The name of the file can show before its content does, as an empty file.
+      const file = join(folder, 'note.txt');
+      await expect.poll(() => (existsSync(file) ? statSync(file).size : -1)).toBe(79);
       await openList(browser);
       const overlay = await waitForPage(browser, (url) => url.startsWith('app://overlay'));
       await expect(overlay.getByRole('listitem').filter({ hasText: 'note.txt' })).toContainText(
