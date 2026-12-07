@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
@@ -369,6 +370,56 @@ test('warns about a certificate that is not trusted and continues only when aske
   } finally {
     await browser.close();
     await new Promise<void>((done) => secure.close(() => done()));
+  }
+});
+
+test('offers no way past the warning on a site that asked for secure connections only', async () => {
+  const trusted = selfSignedCertificate('Astela strict');
+  const strict = createSecureServer(trusted, (_request, response) => {
+    response.setHeader('Strict-Transport-Security', 'max-age=600');
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Strict</title><p>Secure only</p>');
+  });
+  const other = createSecureServer(selfSignedCertificate(), (_request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Other</title><p>Behind the warning</p>');
+  });
+  const ports = await Promise.all(
+    [strict, other].map(
+      (secure) =>
+        new Promise<number>((done) =>
+          secure.listen(0, '127.0.0.1', () => done((secure.address() as AddressInfo).port)),
+        ),
+    ),
+  );
+  // Chromium connects the certificate of the list without a check, as it would a trusted one.
+  const spki = createHash('sha256')
+    .update(new X509Certificate(trusted.cert).publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('base64');
+  const browser = await launch([
+    '--host-resolver-rules=MAP strict.astela-e2e.net 127.0.0.1',
+    '--no-proxy-server',
+    `--ignore-certificate-errors-spki-list=${spki}`,
+  ]);
+  try {
+    const first = `https://strict.astela-e2e.net:${String(ports[0])}/`;
+    await open(browser, first);
+    const page = await waitForPage(browser, (current) => current === first);
+    await expect(page.getByText('Secure only')).toBeVisible();
+    // The site asked for secure connections only, on every port of its host.
+    const site = `strict.astela-e2e.net:${String(ports[1])}`;
+    await open(browser, `https://${site}/`);
+    const problem = browser.shell.getByRole('region', { name: "Your connection isn't private" });
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await expect(problem).toContainText(
+      `${site} asks for secure connections only, so the browser does not let you continue to it.`,
+    );
+    await expect(problem.getByText('Details')).toHaveCount(0);
+  } finally {
+    await browser.close();
+    await Promise.all(
+      [strict, other].map((secure) => new Promise<void>((done) => secure.close(() => done()))),
+    );
   }
 });
 

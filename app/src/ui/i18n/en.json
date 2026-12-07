@@ -208,6 +208,8 @@
   "problem.certificateRisk": "Continue only if you know why the site has this certificate, such as a device in your own network.",
   "problem.proceed": "Continue to {site}",
   "problem.certificateManaged": "Your organization does not allow continuing to such sites.",
+  "problem.certificateStrict": "{site} asks for secure connections only, so the browser does not let you continue to it.",
+  "problem.certificateBroken": "The certificate has been revoked or is broken, so the browser does not let you continue to the site.",
   "problem.blockedTitle": "This site is blocked",
   "problem.blocked": "Your organization blocks {site}.",
   "overlay.signInTitle": "Sign in",

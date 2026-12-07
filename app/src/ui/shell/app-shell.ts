@@ -3728,7 +3728,7 @@ export class AppShell extends LitElement {
                   ${this.tp('problem.proceed', { site })}
                 </button>
               </details>`
-            : html`<p>${this.tp('problem.certificateManaged')}</p>`
+            : html`<p>${this.tp(refusals[problem.refused ?? 'managed'], { site })}</p>`
         }
       </section>`;
     }
@@ -4244,6 +4244,13 @@ function isWindowControls(value: unknown): value is WindowControls {
 
 /** How a page's connection is shown in the address bar. */
 type Security = ConnectionKind;
+
+/** Why nobody may continue past the warning of a certificate. */
+const refusals = {
+  managed: 'problem.certificateManaged',
+  strict: 'problem.certificateStrict',
+  broken: 'problem.certificateBroken',
+} as const;
 
 const securityLabels = {
   secure: 'shell.secure',

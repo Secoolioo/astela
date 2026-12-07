@@ -25,6 +25,7 @@ import {
   type ShellState,
 } from '../../shared/ipc/shell-contracts.ts';
 import type { Logger } from '../../kernel/logging/logger.ts';
+import type { CertificateRefusal } from './certificates.ts';
 import { sharedChannels, tabPageOf, type TabPage } from '../../shared/internal-pages.ts';
 import {
   keptChange,
@@ -244,8 +245,15 @@ export interface BrowserWindowOptions {
   readonly logger: Logger;
   /** Shows the context menu of a view; without it, views have none. */
   readonly onContextMenu?: (request: ContextMenuRequest) => void;
-  /** Whether people may continue to a site whose certificate is not trusted. */
-  readonly certificateOverride?: () => boolean;
+  /**
+   * Why people may not continue to a site whose certificate is not trusted, or `undefined`
+   * when they may; without it, nobody may.
+   */
+  readonly certificateRefusal?: (
+    contents: WebContents,
+    url: string,
+    error: string,
+  ) => CertificateRefusal | undefined;
   /**
    * Whether a page may have come with a certificate that the user accepted after the warning,
    * so the address bar does not show its connection as secure.
