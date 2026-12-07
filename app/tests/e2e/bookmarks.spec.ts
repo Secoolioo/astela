@@ -212,15 +212,20 @@ test('adds a bookmark with the star and names, moves or removes it in its popove
     const overlay = await overlayPage(browser);
     const added = overlay.getByRole('dialog', { name: 'Bookmark added' });
     await expect(added).toBeVisible();
+    // The popover moves its last 4 px away from the button while it shows: measure it at rest,
+    // as a slow machine is still in that move when the popover shows.
+    await added.evaluate((element) =>
+      Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
     const button = await browser.shell
       .getByRole('button', { name: 'Menu', exact: true })
       .boundingBox();
     const popover = await added.boundingBox();
-    // The popover lies below the menu button, its end at the button's end.
+    // The popover lies 4 px below the menu button, its end at the button's end.
     expect(
       Math.abs((popover?.x ?? 0) + (popover?.width ?? 0) - (button?.x ?? 0) - (button?.width ?? 0)),
     ).toBeLessThan(2);
-    expect(popover?.y ?? 0).toBeGreaterThan((button?.y ?? 0) + (button?.height ?? 0));
+    expect(Math.round((popover?.y ?? 0) - (button?.y ?? 0) - (button?.height ?? 0))).toBe(4);
     await expect(browser.shell.getByRole('button', { name: 'Menu', exact: true })).toHaveAttribute(
       'aria-expanded',
       'false',
