@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** `0.1.0-beta.1`, the walking skeleton below, was the first release; `0.1.0-beta.2` adds context menus and the keyboard shortcuts of each system and proved the live update from `0.1.0-beta.1`; `0.1.0-beta.3` adds the setup guide, the new tab page, settings, the content blocker, history, bookmarks, session restore and the import from other browsers; `0.1.0-beta.4` adds the working basics, `0.1.0-beta.5` the customization and `0.1.0-beta.6` the new tabs and address bar listed below. Everything after it is still a plan; scope and order may change as the work progresses.
+> **Status:** `0.1.0-beta.1`, the walking skeleton below, was the first release; `0.1.0-beta.2` adds context menus and the keyboard shortcuts of each system and proved the live update from `0.1.0-beta.1`; `0.1.0-beta.3` adds the setup guide, the new tab page, settings, the content blocker, history, bookmarks, session restore and the import from other browsers; `0.1.0-beta.4` adds the working basics, `0.1.0-beta.5` the customization, `0.1.0-beta.6` the new tabs and address bar, and `0.1.0-beta.7` the command palette, split view, tab groups, workspaces, the reader view, layouts, network policies for organizations and the hardenings listed below. Everything after it is still a plan; scope and order may change as the work progresses.
 
 ## Vision
 
@@ -187,7 +187,7 @@ A full test of `0.1.0-beta.3` on real websites found pages that the content bloc
   - **Tabs:** animated tabs with the icons of their pages that can be dragged, pinned and muted, a tab menu, and shortcuts that choose and move tabs.
   - **Address bar and window:** an address bar that shows the site and the security of its connection, with suggestions from open tabs, bookmarks and history; the window controls in the top row of the browser.
   - **Controls:** switches and segmented controls.
-- **`0.1.0-beta.7`, more:** a command palette, tab search, sleeping tabs, split view, tab groups, workspaces, a reader view, a picture-in-picture button and an exact session restore with the back and forward history of each tab. It also brings what `0.1.0-beta.6` planned and did not ship: layout presets such as a compact and a zen layout, site information in the address bar, browser menus and popovers in the overlay, and a refined dark mode.
+- **`0.1.0-beta.7`, more:** a command palette, tab search, sleeping tabs, split view, tab groups, workspaces, a reader view, a picture-in-picture button and an exact session restore with the back and forward history of each tab. It also brings what `0.1.0-beta.6` planned and did not ship: layout presets such as a compact and a zen layout, site information in the address bar, browser menus and popovers in the overlay, and a refined dark mode. For organizations it adds the proxy policies and lists of blocked and allowed addresses, and it hardens the policy files and cache, certificate warnings and sign-in prompts.
 
 Saved passwords, autofill and the import of passwords follow in `0.1.0-beta.8`.
 
