@@ -461,12 +461,11 @@ test('lets the sign-in of another realm wait until the prompt that shows has clo
       const observer = new MutationObserver(() => {
         const dialog = root?.querySelector('form[role="dialog"]');
         if (dialog?.textContent?.includes('Fixture second') !== true) return;
-        record.fixtureSignIn = dialog
-          .querySelector('button[type="submit"]')
-          ?.hasAttribute('disabled');
+        record.fixtureSignIn =
+          dialog.querySelector('button[type="submit"]')?.hasAttribute('disabled') === true;
         observer.disconnect();
       });
-      if (root !== undefined) {
+      if (root !== undefined && root !== null) {
         observer.observe(root, { subtree: true, childList: true, characterData: true });
       }
     });
