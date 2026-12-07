@@ -288,11 +288,22 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
             merged.set(name, { name, value, level, scope: 'machine', source: path });
           }
         } catch (error) {
-          errors.push({ source: path, message: `Invalid JSON: ${String(error)}` });
+          errors.push({ source: path, message: invalidJson(error) });
         }
       }
       values.push(...merged.values());
     }
     return { values, errors };
   }
+}
+
+/**
+ * Says where a policy file is no valid JSON, without quoting what it holds, such as the
+ * password in the address of a proxy: the message goes to the log of the policies
+ * (`policy-log.ts`).
+ * @param error - What the parser threw.
+ */
+function invalidJson(error: unknown): string {
+  const place = /\(line (\d+) column (\d+)\)/.exec(String(error));
+  return place === null ? 'Invalid JSON' : `Invalid JSON at line ${place[1]}, column ${place[2]}`;
 }

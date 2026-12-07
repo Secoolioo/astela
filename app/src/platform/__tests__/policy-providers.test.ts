@@ -302,6 +302,19 @@ describe('LinuxJsonPolicyProvider', () => {
       '/etc/astela/policies/managed/40-list.json',
     ]);
   });
+
+  it('says where a file is no valid JSON without quoting what it holds', async () => {
+    const io = new FakeIo();
+    const put = (path: string, text: string): void =>
+      void io.files.set(path, new TextEncoder().encode(text));
+    put('/p/managed/a.json', '{"ProxyServer": "http://user:secret@proxy",\n}');
+    put('/p/managed/b.json', '{"ProxyServer": secret}');
+    const { errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    expect(errors.map((e) => e.message)).toEqual([
+      'Invalid JSON at line 2, column 1',
+      'Invalid JSON',
+    ]);
+  });
 });
 
 describe('Node adapters', () => {
