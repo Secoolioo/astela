@@ -757,8 +757,12 @@ export class OverlayPage extends LitElement {
     if (next.kind === 'permission') {
       this.arm((now) => now?.kind === 'permission' && now.id === next.id);
     }
-    if (next.kind === 'login' && previous?.kind !== 'login')
-      this.arm((now) => now?.kind === 'login');
+    if (next.kind === 'login' && previous?.kind !== 'login') {
+      // A sign-in that opens anew counts as another one, so the moment of an earlier one does
+      // not arm it.
+      const shown = this.opened;
+      this.arm((now) => now?.kind === 'login' && this.opened === shown);
+    }
     if (next.kind === 'notice') void this.updateComplete.then(() => this.measureNotice(next));
     // A dialog of a page gives its field or OK the focus, as in other browsers: Enter answers it.
     if (next.kind === 'dialog' && (previous?.kind !== 'dialog' || previous.id !== next.id)) {

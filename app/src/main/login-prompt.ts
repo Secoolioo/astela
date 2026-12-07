@@ -75,10 +75,14 @@ export function askForLogin(
   if (open !== undefined && target.content?.kind === 'login') {
     if (open.key === key) open.answers.push(answer);
     else {
-      open.later.push(() => {
-        if (contents.isDestroyed()) answer();
+      // It asks once the overlay is free, and not once its page has gone.
+      const page = contents.getURL();
+      const ask = (): void => {
+        if (contents.isDestroyed() || contents.getURL() !== page) answer();
+        else if (target.content !== null) target.whenIdle(ask);
         else askForLogin(window, contents, details, info, answer, overlay, router);
-      });
+      };
+      open.later.push(ask);
     }
     return;
   }
@@ -102,8 +106,8 @@ export function askForLogin(
       onClose: () => {
         if (waiting.get(target) === prompt) waiting.delete(target);
         for (const cancel of prompt.answers) cancel();
-        // The overlay asks again once it has closed.
-        if (prompt.later.length > 0) setTimeout(() => prompt.later.forEach((ask) => ask()), 0);
+        // What waits asks once the overlay is free, also after something else took its place.
+        for (const ask of prompt.later) target.whenIdle(ask);
       },
     },
   );
