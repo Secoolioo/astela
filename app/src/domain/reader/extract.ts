@@ -109,7 +109,7 @@ const skippedRoles = new Set([
 
 /** Classes and ids of parts that are not the article, such as comments or a sidebar. */
 const negativeHints =
-  /comment|footer|nav|menu|sidebar|share|social|related|promo|sponsor|advert|\bad-|\bads?\b|banner|cookie|consent|newsletter|subscribe|popup|modal|breadcrumb|pagination/i;
+  /comment|footer|nav|menu|sidebar|share|social|related|promo|sponsor|advert|\bad-|\bads?\b|banner|cookie|consent|newsletter|subscribe|popup|modal|breadcrumb|pagination|references|reflist/i;
 
 /** Classes and ids of the article itself. */
 const positiveHints = /article|body|content|entry|main|post|story|text/i;
@@ -462,7 +462,25 @@ function topCandidate<N>(root: Item<N>): Item<N> | undefined {
       bestScore = final;
     }
   }
+  // Paragraphs that each sit in their own wrappers make candidates close to each other: the
+  // element that holds at least three of the best five is the article.
+  const close = candidates
+    .filter((candidate) => candidate !== best && finalScore(candidate) >= bestScore * 0.75)
+    .toSorted((a, b) => finalScore(b) - finalScore(a))
+    .slice(0, 4);
+  if (close.length < 3) return best;
+  for (let ancestor = best?.parent; ancestor !== undefined; ancestor = ancestor.parent) {
+    if (close.filter((candidate) => holds(ancestor, candidate)).length >= 3) return ancestor;
+  }
   return best;
+}
+
+/** Whether an item holds another one. */
+function holds<N>(ancestor: Item<N>, item: Item<N>): boolean {
+  for (let parent = item.parent; parent !== undefined; parent = parent.parent) {
+    if (parent === ancestor) return true;
+  }
+  return false;
 }
 
 /** The score of a candidate by the share of its text that is not in links. */

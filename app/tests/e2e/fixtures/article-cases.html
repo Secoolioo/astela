@@ -24,7 +24,9 @@
       // ?lines   a post whose lines a <br> separates, longer than a run of text of the reader;
       // ?items   a list with more items than the reader keeps blocks;
       // ?picture a picture that the filter lists of the tests block, on a site without blocking;
-      // ?frame   a frame that a script adds after the load, and that keeps loading.
+      // ?frame   a frame that a script adds after the load, and that keeps loading;
+      // ?sections sections of an article over a long list of references;
+      // ?wrapped paragraphs that each sit in their own wrappers, next to teaser links.
       const place = document.getElementById('case');
       const sentence = 'The harbor master counts the boats, and the lights of the town come on. ';
       if (location.search === '?lines') {
@@ -56,6 +58,25 @@
         picture.alt = 'Fixture blocked picture';
         figure.append(picture);
         place.append(figure);
+      } else if (location.search === '?sections') {
+        const paragraph = (name) => `<p>Fixture ${name}. ${sentence.repeat(5)}</p>`;
+        const section = (name) =>
+          `<section><h2>${name}</h2>${paragraph(name)}${paragraph(`${name} end`)}</section>`;
+        const references = Array.from(
+          { length: 40 },
+          (_, index) => `<li>Fixture reference ${index + 1}, a book of the harbor, page 12.</li>`,
+        ).join('');
+        document.body.innerHTML = `<div class="mw-parser-output"><section>${paragraph('lead')}</section>
+          ${section('history')}${section('geography')}<section><h2>References</h2>
+          <div class="reflist"><ol class="references">${references}</ol></div></section></div>`;
+      } else if (location.search === '?wrapped') {
+        const parts = Array.from(
+          { length: 7 },
+          (_, index) =>
+            `<div><div><div class="RichText"><p>Fixture part ${index + 1}. ${sentence.repeat(4)}</p>
+            </div></div></div><span><a href="/article.html">Fixture teaser of another story</a></span>`,
+        ).join('');
+        document.body.innerHTML = `<article><div>${parts}</div></article>`;
       } else if (location.search === '?frame') {
         addEventListener('load', () =>
           setTimeout(() => {
