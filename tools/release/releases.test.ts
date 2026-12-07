@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   catchesUpLiveUpdate,
   channelOf,
+  fetchAgainOnReset,
   isLiveUpdateProof,
   liveUpdateProofName,
   mayCatchUpLiveUpdate,
@@ -162,5 +163,29 @@ describe('verifyChecksum', () => {
       /SHA-256/,
     );
     assert.throws(() => verifyChecksum(new Map(), 'file', bytes), /does not list file/);
+  });
+});
+
+describe('fetchAgainOnReset', () => {
+  it('tries again when the connection breaks off, and returns the answer', async () => {
+    let calls = 0;
+    const fetcher = (() => {
+      calls += 1;
+      return calls < 3
+        ? Promise.reject(new TypeError('fetch failed'))
+        : Promise.resolve(new Response('live'));
+    }) as typeof fetch;
+    const response = await fetchAgainOnReset('https://example.test/', {}, [0, 0, 0], fetcher);
+    assert.equal(await response.text(), 'live');
+    assert.equal(calls, 3);
+  });
+
+  it('gives up after its last pause, and returns an answer with an error as it is', async () => {
+    const reset = (() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch;
+    await assert.rejects(fetchAgainOnReset('https://example.test/', {}, [0, 0], reset), {
+      message: 'fetch failed',
+    });
+    const missing = (() => Promise.resolve(new Response('', { status: 404 }))) as typeof fetch;
+    assert.equal((await fetchAgainOnReset('https://example.test/', {}, [0], missing)).status, 404);
   });
 });
