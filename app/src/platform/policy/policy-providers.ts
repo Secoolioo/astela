@@ -278,8 +278,13 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
         .filter((f) => f.endsWith('.json'))
         .toSorted()) {
         const path = posix.join(dir, file);
+        const bytes = this.io.readFile(path);
+        if (bytes === undefined) {
+          errors.push({ source: path, message: 'The file could not be read' });
+          continue;
+        }
         try {
-          const parsed: unknown = JSON.parse(new TextDecoder().decode(this.io.readFile(path)));
+          const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
           if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
             errors.push({ source: path, message: 'Expected a JSON object' });
             continue;
