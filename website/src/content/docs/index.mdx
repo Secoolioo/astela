@@ -31,22 +31,6 @@ telemetry, no ads, no sponsored tiles, no news feed and no account.
   menu of their own; an address bar that shows the site first with the security of its
   connection and suggests open tabs, bookmarks and visited pages; window controls in the top row
   of the browser.
-- HTTPS-First, DNS over HTTPS, blocked third-party cookies and clearing browsing data.
-- Packages for Windows (NSIS installer, MSI), macOS (disk image) and Linux (AppImage, deb, rpm),
-  for x64 and arm64. Every format is installed and started in CI on every change.
-- Signed updates with delta downloads. After two failed starts, the previous version comes back
-  on its own. deb and rpm packages update through APT and DNF repositories.
-- Policies from the Windows registry, macOS configuration profiles and JSON files on Linux, read
-  before the first window opens.
-- Budgets for start-up time, memory, CPU and bundle size, measured against a bare Electron app on
-  all three systems for every change. See [performance](docs/architecture/performance/).
-- Security fixes from Electron ship in a patch release within 72 hours, critical ones within
-  24 hours.
-
-## New on main
-
-On `main` now, and in the next beta, 0.1.0-beta.7:
-
 - **Dark mode:** calmer lines and evener surfaces, mixed from the colors of the theme.
 - **Menus:** the browser menu with its zoom row, the bookmark star and the folders of the bookmarks
   bar open as popovers.
@@ -67,6 +51,18 @@ On `main` now, and in the next beta, 0.1.0-beta.7:
 - **Site information:** a click on the connection in the address bar shows the connection and the
   certificate of a site, its permissions with a switch each, its cookies and site data, and the
   content blocker on the site.
+- HTTPS-First, DNS over HTTPS, blocked third-party cookies and clearing browsing data.
+- Packages for Windows (NSIS installer, and an MSI from the first stable release), macOS (disk
+  image) and Linux (AppImage, deb, rpm), for x64 and arm64. Every format is installed and started
+  in CI on every change.
+- Signed updates with delta downloads. After two failed starts, the previous version comes back
+  on its own. deb and rpm packages update through APT and DNF repositories.
+- Policies from the Windows registry, macOS configuration profiles and JSON files on Linux, read
+  before the first window opens, among them a proxy and lists of blocked and allowed addresses.
+- Budgets for start-up time, memory, CPU and bundle size, measured against a bare Electron app on
+  all three systems for every change. See [performance](docs/architecture/performance/).
+- Security fixes from Electron ship in a patch release within 72 hours, critical ones within
+  24 hours.
 
 ## Planned for 0.1.0
 
