@@ -10,7 +10,10 @@ import { win32 } from 'node:path';
  * @param name - The program, such as `reg`.
  * @param exists - Whether a file exists; the tests pass their own.
  */
-export function windowsProgram(name: string, exists = existsSync): string {
+export function windowsProgram(
+  name: string,
+  exists: (path: string) => boolean = existsSync,
+): string {
   const standard = win32.join('C:\\Windows', 'System32', `${name}.exe`);
   if (exists(standard)) return standard;
   return win32.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', `${name}.exe`);
