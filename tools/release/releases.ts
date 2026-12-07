@@ -289,11 +289,37 @@ export async function listArtifacts(repository: string, name: string): Promise<A
 }
 
 /**
+ * Fetches an address and tries again when the connection breaks off, as the servers of GitHub
+ * sometimes reset one; an answer with any status is returned as it is.
+ * @param url - The address.
+ * @param init - The options of the request.
+ * @param waits - The pauses in ms before each further try.
+ * @param fetcher - The fetch to use; the tests pass their own.
+ */
+export async function fetchAgainOnReset(
+  url: string | URL,
+  init: RequestInit = {},
+  waits: readonly number[] = [5000, 15_000, 30_000],
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetcher(url, init);
+    } catch (error) {
+      const wait = waits[attempt];
+      if (wait === undefined) throw error;
+      console.log(`Fetching ${String(url)} failed (${String(error)}); trying again`);
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+}
+
+/**
  * Downloads a file and fails on any status other than 200.
  * @param url - File URL; redirects are followed.
  */
 export async function download(url: string): Promise<Buffer> {
-  const response = await fetch(url);
+  const response = await fetchAgainOnReset(url);
   if (!response.ok) throw new Error(`Downloading ${url} failed: ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }

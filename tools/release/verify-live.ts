@@ -20,7 +20,7 @@ import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { compareVersions, readBrand } from './releases.ts';
+import { compareVersions, fetchAgainOnReset, readBrand } from './releases.ts';
 
 interface Index {
   readonly sequence: number;
@@ -52,7 +52,7 @@ async function fetchOk(path: string): Promise<Buffer> {
   // A unique query bypasses cached copies of an earlier deployment.
   const url = new URL(path, site);
   url.searchParams.set('check', String(Date.now()));
-  const response = await fetch(url);
+  const response = await fetchAgainOnReset(url);
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }
@@ -69,7 +69,7 @@ async function signedJson<T>(path: string): Promise<T> {
 
 /** Downloads the first byte of a file and returns its total size. */
 async function remoteSize(url: string): Promise<number | undefined> {
-  const response = await fetch(url, { headers: { range: 'bytes=0-0' } });
+  const response = await fetchAgainOnReset(url, { headers: { range: 'bytes=0-0' } });
   await response.body?.cancel();
   if (response.status !== 206) return undefined;
   return Number(/\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1]);
