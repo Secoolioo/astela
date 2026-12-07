@@ -194,7 +194,7 @@ Updates must never destroy data. Every data migration takes a snapshot first, an
 - The AppImage uses the static runtime, so libfuse2 is not required.
 - Ubuntu 24.04 and later restrict unprivileged user namespaces, which disables the Chromium sandbox for AppImages (as of October 2026).
 - Astela will never fall back to `--no-sandbox` silently. The launcher that electron-builder generates for AppImages does exactly that ([validation results](validation.md#linux-sandbox-with-restricted-user-namespaces)), so Astela's AppImage ships its own launcher. It starts the browser with the sandbox; only if Chromium refuses to start for lack of a sandbox does it open a local page with a one-click fix and the recommendation to use the deb or rpm package, in a restricted mode without web content.
-- The fix will use `pkexec` to install an AppArmor profile with `userns`. Because AppImages run from `/tmp/.mount_*`, the profile applies to `/tmp/.mount_*/astela`; this scope will be documented for users.
+- The fix uses `pkexec` to install an AppArmor profile with `userns`. Because AppImages run from `/tmp/.mount_*`, the profile applies to `/tmp/.mount_*/astela`: it lets every program at that path use user namespaces, for every user of the computer. The sandbox help page says so below its button.
 - "Continue without sandbox" will be available only after explicit confirmation and will keep a permanent warning bar.
 - The fix is tested on a host runner with the user namespace restriction enabled, not in a container. The validation run confirmed on Ubuntu 24.04 (x64 and arm64) that the profile gives the AppImage a working namespace sandbox.
 
