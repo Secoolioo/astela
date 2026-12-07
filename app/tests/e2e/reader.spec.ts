@@ -750,6 +750,26 @@ test('shows a long post whose lines line breaks separate', async () => {
   }
 });
 
+test('shows every part of an article whose parts sit in sections or wrappers', async () => {
+  const browser = await launch();
+  try {
+    await open(browser, `${server.origin}/article-cases.html?sections`);
+    await readerButton(browser).click();
+    let reader = await readerPage(browser);
+    for (const part of ['lead', 'history end', 'geography end']) {
+      await expect(reader.locator('body')).toContainText(`Fixture ${part}.`);
+    }
+    await expect(reader.locator('body')).not.toContainText('Fixture reference');
+    await open(browser, `${server.origin}/article-cases.html?wrapped`);
+    await readerButton(browser).click();
+    reader = await readerPage(browser);
+    await expect(reader.locator('body')).toContainText('Fixture part 1.');
+    await expect(reader.locator('body')).toContainText('Fixture part 7.');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('shows the first part of a page with a very long list, and says so', async () => {
   const browser = await launch();
   try {
