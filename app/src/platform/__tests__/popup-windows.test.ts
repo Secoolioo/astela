@@ -2,16 +2,24 @@ import { EventEmitter } from 'node:events';
 import type { WebContents } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import type { BrowserWindowController } from '../electron/browser-window.ts';
-import { followActivation, pageActivations } from '../electron/page-activation.ts';
+import { activationLifespan } from '../../domain/navigation/popup-activation.ts';
+import { followActivation, linkOrigin, pageActivations } from '../electron/page-activation.ts';
 import { openForPopup, tabWindowOf } from '../electron/popup-windows.ts';
 
+/** A message of a frame, as far as the browser process reads it. */
+interface FrameMessage {
+  readonly sender: unknown;
+  readonly senderFrame?: { readonly origin: string };
+}
+
+/** A listener of the browser process for the messages of frames. */
+type FrameListener = (event: FrameMessage, link?: string) => void;
+
 /** The listeners of the browser process for the messages of frames. */
-const ipc = vi.hoisted(() => ({
-  listeners: new Map<string, (event: { readonly sender: unknown }) => void>(),
-}));
+const ipc = vi.hoisted(() => ({ listeners: new Map<string, FrameListener>() }));
 vi.mock('electron', () => ({
   ipcMain: {
-    on: (channel: string, listener: (event: { readonly sender: unknown }) => void) => {
+    on: (channel: string, listener: FrameListener) => {
       ipc.listeners.set(channel, listener);
     },
   },
@@ -109,6 +117,26 @@ function page(): WebContents & EventEmitter {
   return new EventEmitter() as WebContents & EventEmitter;
 }
 
+/** A followed page whose frames have these origins, the top frame's first. */
+function pageWithFrames(...origins: string[]): WebContents & EventEmitter {
+  const contents = page();
+  Object.assign(contents, {
+    mainFrame: { origin: origins[0], framesInSubtree: origins.map((origin) => ({ origin })) },
+  });
+  followActivation(contents);
+  return contents;
+}
+
+/** Lets a page start a navigation to an address, as a frame of an origin does. */
+function navigate(contents: EventEmitter, url: string, origin: string): void {
+  contents.emit('will-frame-navigate', { url, initiator: { origin } });
+}
+
+/** Lets a frame of an origin report a click on a link, as the frame preload does. */
+function click(contents: WebContents, url: string, origin: string): void {
+  ipc.listeners.get('page.activation')?.({ sender: contents, senderFrame: { origin } }, url);
+}
+
 describe('followActivation', () => {
   it('lets a press of the mouse, a touch or a tap of a page open one window', () => {
     for (const input of [{ type: 'mouseDown' }, { type: 'touchEnd' }, { type: 'gestureTap' }]) {
@@ -151,5 +179,45 @@ describe('followActivation', () => {
     contents.emit('before-mouse-event', {}, { type: 'mouseMove' });
     contents.emit('before-mouse-event', {}, { type: 'mouseUp' });
     expect(pageActivations.consume(contents)).toBe(false);
+  });
+});
+
+describe('linkOrigin', () => {
+  it('names the frame that started the navigation to a link once, and else only a lone page', () => {
+    const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+    navigate(contents, 'mailto:a@example.com', 'https://ads.example.net');
+    expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://ads.example.net');
+    // A window that a script opens names no frame: only a page without other origins is named.
+    expect(linkOrigin(contents, 'mailto:a@example.com')).toBeUndefined();
+    const alone = pageWithFrames('https://example.com', 'https://example.com');
+    expect(linkOrigin(alone, 'mailto:a@example.com')).toBe('https://example.com');
+  });
+
+  it('counts a click on a link and the navigation that it starts once', () => {
+    const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+    click(contents, 'mailto:a@example.com', 'https://example.com');
+    navigate(contents, 'mailto:a@example.com', 'https://example.com');
+    expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://example.com');
+    // The same address that a frame of another site opens next is not the page's.
+    expect(linkOrigin(contents, 'mailto:a@example.com')).toBeUndefined();
+    // The click lets only a frame of the origin that reported it use the input.
+    click(contents, 'mailto:b@example.com', 'https://ads.example.net');
+    expect(pageActivations.consume(contents, 'https://example.com')).toBe(false);
+    expect(pageActivations.consume(contents, 'https://ads.example.net')).toBe(true);
+  });
+
+  it('forgets a link once its input could open no window', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    try {
+      const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+      click(contents, 'mailto:a@example.com', 'https://example.com');
+      click(contents, 'mailto:b@example.com', 'https://example.com');
+      now.mockReturnValue(1000 + activationLifespan);
+      expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://example.com');
+      now.mockReturnValue(1001 + activationLifespan);
+      expect(linkOrigin(contents, 'mailto:b@example.com')).toBeUndefined();
+    } finally {
+      now.mockRestore();
+    }
   });
 });

@@ -82,8 +82,8 @@ const PermissionPrompt = v.strictObject({
 
 /**
  * A site whose link wants to open another program, such as an email program: the question's
- * number, the top-level site's host with the port if it has one, the kind of program, and the
- * address of the link.
+ * number, the host of the site of the frame that follows the link, with the port if it has one,
+ * the kind of program, and the address of the link as the system gets it.
  */
 const ExternalLinkPrompt = v.strictObject({
   kind: v.literal('externalLink'),

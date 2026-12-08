@@ -71,26 +71,49 @@ const kindsOfScheme: Readonly<Record<string, ExternalLinkKind>> = {
 /**
  * What a link to another program asks to open, or `undefined` for an address that is never
  * offered: the schemes that the list above names, addresses without a scheme, with a character of
- * control or too long.
+ * control or too long. A space is no reason to refuse one, as Chromium keeps the spaces of an
+ * address such as `tel:+49 30 1234567`.
  * @param url - The address, as Chromium reports it.
  */
 export function externalLinkKind(url: string): ExternalLinkKind | undefined {
   if (url.length > maxExternalLinkLength) return undefined;
+  // Characters of control are refused, and so is half of a pair of UTF-16, which no address has.
   // eslint-disable-next-line no-control-regex -- Addresses with characters of control are refused.
-  if (/[\u0000-\u001f\u007f\s]/.test(url)) return undefined;
+  if (/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(url)) return undefined;
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
   if (scheme === undefined || neverOffered.has(scheme)) return undefined;
   return kindsOfScheme[scheme] ?? 'other';
 }
 
 /**
- * The site that a question names: the host, with its port if it has one, of the top-level
- * page, however deep in frames the link was followed, also in one without an origin of its own
- * such as `about:blank` or `about:srcdoc`, which belongs to the page that holds it.
- * @param pageUrl - The address of the top-level page.
- * @returns The site, or `undefined` for a page that is no web page, which asks nothing.
+ * The address of a link to another program as the system gets it, and as its question shows it:
+ * escaped as Chrome escapes it before it hands it to the system, so that no space, quote or other
+ * character can end the address early in the command that starts the program. Letters, digits,
+ * the characters that separate the parts of an address, `-_.!~*'()#[]` and a `%` that starts an
+ * escape stay; every other character becomes the `%` escapes of its UTF-8, such as `%20` for a
+ * space.
+ * @param url - The address, as Chromium reports it.
+ * @returns The escaped address, or `undefined` for one that {@link externalLinkKind} never offers
+ *   or that is too long once escaped.
  */
-export function externalLinkSite(pageUrl: string): string | undefined {
-  const origin = originOf(pageUrl);
-  return origin === undefined ? undefined : origin.slice(origin.indexOf('//') + 2).slice(0, 300);
+export function externalLinkAddress(url: string): string | undefined {
+  if (externalLinkKind(url) === undefined) return undefined;
+  const address = url.replace(
+    /%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9;/?:@&=+$,\-_.!~*'()#[\]%]/gu,
+    (text) => encodeURIComponent(text),
+  );
+  return address.length > maxExternalLinkLength ? undefined : address;
+}
+
+/**
+ * The site that a question names: the host, with its port if it has one, of the frame that
+ * follows the link, from its origin. A frame without an address of its own, such as one of
+ * `about:blank` or `about:srcdoc`, has the origin of the page that made it.
+ * @param origin - The origin of the frame, or an address of the same origin.
+ * @returns The site, or `undefined` for a frame that is no web page, such as a sandboxed one
+ *   without an origin, which asks nothing.
+ */
+export function externalLinkSite(origin: string): string | undefined {
+  const web = originOf(origin);
+  return web === undefined ? undefined : web.slice(web.indexOf('//') + 2).slice(0, 300);
 }

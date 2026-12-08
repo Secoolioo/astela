@@ -83,4 +83,35 @@ describe('Activations', () => {
     expect(activations.consume(other)).toBe(false);
     expect(activations.consume(page)).toBe(true);
   });
+
+  it('lets a frame of another origin use only an input that a frame of its origin reported', () => {
+    const { activations, page } = setup();
+    // An input to the page, such as a key or a press of the mouse, names no frame.
+    activations.activate(page);
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+    activations.activate(page, 'https://news.example');
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+    // The frame used nothing up, so the page still has its input.
+    expect(activations.consume(page)).toBe(true);
+    activations.activate(page, 'https://widgets.example');
+    // A key that follows, which names no frame, keeps the click of the frame.
+    activations.activate(page);
+    expect(activations.consume(page, 'https://widgets.example')).toBe(true);
+    // The input is used up in all frames of the page.
+    expect(activations.consume(page)).toBe(false);
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+  });
+
+  it('uses the input of a frame up with a window of the page, and forgets it after five seconds', () => {
+    const { activations, page, at } = setup();
+    activations.activate(page, 'https://widgets.example');
+    expect(activations.consume(page)).toBe(true);
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+    activations.activate(page, 'https://widgets.example');
+    at.now += activationLifespan + 1;
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+    activations.activate(page, 'https://widgets.example');
+    activations.clear(page);
+    expect(activations.consume(page, 'https://widgets.example')).toBe(false);
+  });
 });

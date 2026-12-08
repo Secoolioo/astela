@@ -1,5 +1,5 @@
 import { shell, type WebContents } from 'electron';
-import { externalLinkKind, externalLinkSite } from '../domain/permissions/external-links.ts';
+import { externalLinkKind } from '../domain/permissions/external-links.ts';
 import type { Logger } from '../kernel/logging/logger.ts';
 import type { BrowserWindowController } from '../platform/electron/browser-window.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
@@ -15,9 +15,11 @@ export interface ExternalLinkPrompts {
    * before it in the window shows once that one is answered; the same link of a page asks once.
    * @param window - The window of the page.
    * @param contents - The page, the window's visible tab.
-   * @param url - The address of the link, which {@link externalLinkKind} offers.
+   * @param url - The address of the link as the system gets it, which {@link externalLinkKind}
+   *   offers.
+   * @param site - The site of the frame that follows the link, which the question names.
    */
-  ask(window: BrowserWindowController, contents: WebContents, url: string): void;
+  ask(window: BrowserWindowController, contents: WebContents, url: string, site: string): void;
 }
 
 /** A question of a page. */
@@ -28,6 +30,7 @@ interface Question {
   readonly url: string;
   /** The address of the page that the link was followed on; a question ends when it changes. */
   readonly page: string;
+  /** The site of the frame that follows the link. */
   readonly site: string;
   readonly link: NonNullable<ReturnType<typeof externalLinkKind>>;
 }
@@ -128,13 +131,10 @@ export function externalLinkPrompts(
   });
 
   return {
-    ask(window, contents, url) {
+    ask(window, contents, url, site) {
       const link = externalLinkKind(url);
+      if (link === undefined || window.activeTabContents !== contents) return;
       const page = contents.getURL();
-      const site = externalLinkSite(page);
-      if (link === undefined || site === undefined || window.activeTabContents !== contents) {
-        return;
-      }
       const target = overlayOf(window, overlay, router);
       windows.set(target, window);
       let queue = queues.get(target);

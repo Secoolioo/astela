@@ -251,16 +251,16 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   },
   URLAllowlist: {
     summary:
-      'The exceptions of `URLBlocklist`, as filters of the same format, such as `mail.example.com` with a blocklist of `*`.',
+      'The exceptions of `URLBlocklist`, as filters of the same format, such as `mail.example.com` and `mailto:*` with a blocklist of `*`.',
     details:
-      'Of the filters of both lists that match an address, the most specific decides: `*` counts least, a host with a leading `.` more than one with its subdomains, then the longer host, the longer path and the more parameters of the query; on a tie, the allowlist wins. The first 1000 entries count.',
-    example: ['mail.example.com'],
+      'Of the filters of both lists that match an address, the most specific decides: `*` counts least, a host with a leading `.` more than one with its subdomains, then the longer host, the longer path and the more parameters of the query; on a tie, the allowlist wins. The first 1000 entries count. Links to other programs, such as `mailto:` and `tel:`, have no host, so no host lets them through: with a blocklist of `*`, this list needs the schemes that people use, such as `mailto:*` and `tel:*`.',
+    example: ['mail.example.com', 'mailto:*'],
   },
   URLBlocklist: {
     summary:
-      'The addresses that pages and frames may not open, as filters such as `example.com`; such a tab says that the organization blocks the site.',
+      'The addresses that pages and frames may not open, as filters such as `example.com`; such a tab says that the organization blocks the site. A link to another program, such as `mailto:`, that the list blocks asks nothing and opens nothing, and no tab says so.',
     details:
-      "Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.",
+      "Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. Links to other programs are addresses too, best filtered by their scheme: `mailto:*` blocks the links to email programs, `tel:*` those to phone apps, and `*` all of them, unless `URLAllowlist` names their scheme. A change applies to the next pages that load, at the next read of the policies.",
     example: ['example.com', '*:8080'],
   },
   WorkspacesEnabled: {

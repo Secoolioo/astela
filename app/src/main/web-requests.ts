@@ -32,8 +32,8 @@ import { HttpsFirst } from '../platform/electron/https-first.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import type { OverlayOptions } from '../platform/electron/overlay.ts';
 import { RequestPipeline, type RequestInterceptor } from '../platform/electron/request-pipeline.ts';
-import { externalLinkKind } from '../domain/permissions/external-links.ts';
-import { pageActivations } from '../platform/electron/page-activation.ts';
+import { externalLinkAddress, externalLinkSite } from '../domain/permissions/external-links.ts';
+import { linkOrigin, pageActivations } from '../platform/electron/page-activation.ts';
 import { tabWindowOf } from '../platform/electron/popup-windows.ts';
 import type { PermissionHandler } from '../platform/electron/session-security.ts';
 import type { TabActivity } from '../platform/electron/tab-activity.ts';
@@ -184,10 +184,10 @@ export interface WebRequests {
   blocksPopup(url: string, opener: WebContents): boolean;
   /**
    * Takes a link of a page to another program, such as `mailto:`, which Chromium hands to the
-   * system: after an input of a person to the page, and unless the policies block its scheme,
-   * the page's window asks whether to open it.
+   * system: the page's window asks whether to open it, in the name of the site of the frame that
+   * follows it, after an input of a person to that site, and unless the policies block it.
    * @param opener - The page.
-   * @param url - The address of the link.
+   * @param url - The address of the link, as Chromium reports it.
    * @returns Whether the address is one that a question may offer; the page opens no window
    *   for it.
    */
@@ -450,14 +450,25 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     }
     return !activated && popups.block(url, opener);
   };
-  // Links to other programs ask in the window of the page, and only after an input of a person.
+  // Links to other programs ask in the window of the page, in the name of the site of the frame
+  // that follows them, and only after an input of a person that went to that site: a frame of
+  // another origin than the page's needs one that a frame of its origin reported itself.
   let linkPrompts: Promise<ExternalLinkPrompts> | undefined;
   const openExternalLink = (opener: WebContents, url: string): boolean => {
-    if (externalLinkKind(url) === undefined) return false;
+    const address = externalLinkAddress(url);
+    if (address === undefined) return false;
     const window = windows.forTab(opener);
+    const origin = window === undefined ? undefined : linkOrigin(opener, url);
+    // A page that is no web page asks nothing, and neither does a frame without a web origin.
+    const site =
+      origin === undefined || externalLinkSite(opener.getURL()) === undefined
+        ? undefined
+        : externalLinkSite(origin);
     if (
       window !== undefined &&
-      pageActivations.consume(opener) &&
+      origin !== undefined &&
+      site !== undefined &&
+      pageActivations.consume(opener, origin === opener.mainFrame.origin ? undefined : origin) &&
       options.urlBlocked?.(url) !== true
     ) {
       linkPrompts ??= Promise.all([import('./external-link-prompt.ts'), windows.laterCode()]).then(
@@ -465,7 +476,7 @@ export function webRequests(options: WebRequestOptions): WebRequests {
           externalLinkPrompts(options.overlay, options.router, options.logger),
       );
       linkPrompts.then(
-        (loaded) => loaded.ask(window, opener, url),
+        (loaded) => loaded.ask(window, opener, address, site),
         (error: unknown) => options.logger.error('The questions for links did not load', error),
       );
     }

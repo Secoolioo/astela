@@ -132,16 +132,24 @@ preloadEvents.once('document-start', installPrompt);
  * the page may open a window for it (ADR 0061): screen readers and voice control click through
  * the accessibility of a page, which no input event of the browser process shows. A page cannot
  * claim one by itself, as only the input of a person activates a frame, and a window that it
- * opens uses the activation up. The browser hears of it at most every 100 ms.
+ * opens uses the activation up. The browser hears of it at most every 100 ms. A click on a link
+ * names the link's address, so that a link to another program that opens a window, which names
+ * no frame, asks in the name of this frame's site (ADR 0070).
  */
 let activatedAt = -Infinity;
 window.addEventListener(
   'click',
-  () => {
+  (event) => {
     const now = performance.now();
     if (now - activatedAt < 100 || !navigator.userActivation.isActive) return;
     activatedAt = now;
-    ipcRenderer.send('page.activation');
+    const link =
+      event.target instanceof Element ? event.target.closest('a[href], area[href]') : null;
+    if (link instanceof HTMLAnchorElement || link instanceof HTMLAreaElement) {
+      ipcRenderer.send('page.activation', link.href);
+    } else {
+      ipcRenderer.send('page.activation');
+    }
   },
   { capture: true },
 );

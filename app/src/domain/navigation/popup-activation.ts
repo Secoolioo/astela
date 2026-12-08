@@ -54,10 +54,13 @@ export function activates(input: PageInput): boolean {
 /**
  * When people gave each page an input last, which lets the page open one window within
  * {@link activationLifespan}: the window uses the activation up, so that one click opens one
- * window, as in Chromium. A page that opens a window without one is blocked.
+ * window, as in Chromium. A page that opens a window without one is blocked. The origin of the
+ * frame that reported an input itself is kept too, for what only a frame of that origin may do.
  */
 export class Activations<Page extends object> {
   private readonly times = new WeakMap<Page, number>();
+  /** The origin of the frame that reported the latest such input of each page, and its time. */
+  private readonly origins = new WeakMap<Page, { readonly origin: string; readonly at: number }>();
   private readonly now: () => number;
 
   /** @param now - The time of a clock that only goes forward, in milliseconds. */
@@ -68,9 +71,12 @@ export class Activations<Page extends object> {
   /**
    * Takes note of an input of a person to a page.
    * @param page - The page.
+   * @param origin - The origin of the frame that reported the input itself, if one did.
    */
-  activate(page: Page): void {
-    this.times.set(page, this.now());
+  activate(page: Page, origin?: string): void {
+    const at = this.now();
+    this.times.set(page, at);
+    if (origin !== undefined) this.origins.set(page, { origin, at });
   }
 
   /**
@@ -79,16 +85,27 @@ export class Activations<Page extends object> {
    */
   clear(page: Page): void {
     this.times.delete(page);
+    this.origins.delete(page);
   }
 
   /**
-   * Uses the activation of a page up, as a window that it opens does.
+   * Uses the activation of a page up, in all of its frames, as a window that it opens does.
    * @param page - The page.
+   * @param origin - The origin of the frame that uses the activation, if it is not the page's:
+   *   only an input that a frame of that origin reported last counts for it, and without one,
+   *   the page keeps its activation, so that the frame cannot use up an input to the page.
    * @returns Whether the page had an activation, so that it may open the window.
    */
-  consume(page: Page): boolean {
+  consume(page: Page, origin?: string): boolean {
+    const reported = this.origins.get(page);
+    if (
+      origin !== undefined &&
+      (reported?.origin !== origin || this.now() - reported.at > activationLifespan)
+    ) {
+      return false;
+    }
     const at = this.times.get(page);
-    this.times.delete(page);
+    this.clear(page);
     return at !== undefined && this.now() - at <= activationLifespan;
   }
 }

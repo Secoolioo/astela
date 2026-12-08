@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Frame, type Locator, type Page } from '@playwright/test';
 import {
   FixtureServer,
   launch,
@@ -44,10 +44,32 @@ function opened(browser: Browser): Promise<string[]> {
   ]);
 }
 
-/** The question of the page in the overlay of the window, named by what it wants to open. */
-async function question(browser: Browser, program: string): Promise<Locator> {
+/**
+ * The question in the overlay of the window, named by what it wants to open and by the site
+ * that asks, the page's own by default.
+ */
+async function question(browser: Browser, program: string, site = host()): Promise<Locator> {
   const overlay = await waitForPage(browser, (current) => current.startsWith('app://overlay'));
-  return overlay.getByRole('dialog', { name: `${host()} wants to open ${program}` });
+  return overlay.getByRole('dialog', { name: `${site} wants to open ${program}` });
+}
+
+/** Adds a frame of another site to the page, with the same links, once it has loaded. */
+async function frameOfAnotherSite(page: Page): Promise<Frame> {
+  const address = `${server.origin.replace('127.0.0.1', 'localhost')}/external-links.html`;
+  await page.evaluate(
+    (src) =>
+      new Promise<void>((done) => {
+        const frame = document.createElement('iframe');
+        frame.id = 'other-site';
+        frame.src = src;
+        frame.addEventListener('load', () => done());
+        document.body.append(frame);
+      }),
+    address,
+  );
+  const frame = page.frames().find((candidate) => candidate.url() === address);
+  if (frame === undefined) throw new Error('The frame of another site did not load');
+  return frame;
 }
 
 test('asks before a link opens an email program, and opens it only after Open', async () => {
@@ -79,7 +101,7 @@ test('asks before a link opens an email program, and opens it only after Open', 
   }
 });
 
-test('names the kind of program, and the top-level site for a link in a frame', async () => {
+test('names the kind of program, and the page for a link in a frame without an origin of its own', async () => {
   const browser = await launch();
   try {
     const page = await start(browser);
@@ -93,6 +115,96 @@ test('names the kind of program, and the top-level site for a link in a frame', 
     const framed = await question(browser, 'an email program');
     await expect(framed).toContainText('mailto:frame@example.com');
     await framed.getByRole('button', { name: 'Cancel' }).click();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('names the frame of another site that follows a link, after an input to that frame', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    const frame = await frameOfAnotherSite(page);
+    const other = new URL(frame.url()).host;
+    // A click on the page lets the frame of another site ask nothing, in no name, and the page
+    // keeps the click for its own link.
+    await page.locator('#script').click();
+    await frame.evaluate(() => {
+      location.href = 'mailto:frame-script@example.com';
+    });
+    await page.waitForTimeout(500);
+    expect(await overlayAttached(browser)).toBe(false);
+    await page.evaluate(() => {
+      location.href = 'mailto:page-script@example.com';
+    });
+    const own = await question(browser, 'an email program');
+    await expect(own).toContainText('mailto:page-script@example.com');
+    await own.getByRole('button', { name: 'Cancel' }).click();
+    await expect(own).toBeHidden();
+    // A click on the frame's own link asks in the name of the frame's site.
+    await page.frameLocator('#other-site').locator('#mail').click();
+    const framed = await question(browser, 'an email program', other);
+    await expect(framed).toContainText('mailto:team@example.com?subject=Hello');
+    const open = framed.getByRole('button', { name: 'Open' });
+    await expect(open).toBeEnabled();
+    await open.click();
+    await expect.poll(() => opened(browser)).toEqual(['mailto:team@example.com?subject=Hello']);
+    // A frame without an address of its own that the frame made has the frame's site.
+    await page.frameLocator('#other-site').locator('#script').click();
+    await frame.evaluate(() => {
+      const child = document.createElement('iframe');
+      document.body.append(child);
+      child.contentDocument?.write('<script>location.href = "mailto:child@example.com"</script>');
+    });
+    const child = await question(browser, 'an email program', other);
+    await expect(child).toContainText('mailto:child@example.com');
+    await child.getByRole('button', { name: 'Cancel' }).click();
+    await expect(child).toBeHidden();
+    expect(await opened(browser)).toEqual(['mailto:team@example.com?subject=Hello']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('names the frame of another site whose link opens a window, and never the page', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    const frame = await frameOfAnotherSite(page);
+    const other = new URL(frame.url()).host;
+    await page.frameLocator('#other-site').locator('#mail-blank').click();
+    const prompt = await question(browser, 'an email program', other);
+    await expect(prompt).toContainText('mailto:blank@example.com');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
+    // The page's own link to the address that a script of the frame opens next lends it no name.
+    await page.locator('#mail-window').click();
+    const own = await question(browser, 'an email program');
+    await expect(own).toContainText('mailto:window@example.com');
+    await own.getByRole('button', { name: 'Cancel' }).click();
+    await expect(own).toBeHidden();
+    // A window that a script of the frame opens names no frame, so it asks nothing.
+    await page.frameLocator('#other-site').locator('#open-mail').click();
+    await page.waitForTimeout(1000);
+    expect(await overlayAttached(browser)).toBe(false);
+    expect(await opened(browser)).toEqual([]);
+    expect((await shellState(browser.shell)).tabs).toHaveLength(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('asks for a phone number with spaces, and hands it to the system escaped', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    await page.locator('#phone-spaces').click();
+    const prompt = await question(browser, 'a phone app');
+    await expect(prompt).toContainText('tel:+49%2030%201234567');
+    const open = prompt.getByRole('button', { name: 'Open' });
+    await expect(open).toBeEnabled();
+    await open.click();
+    await expect.poll(() => opened(browser)).toEqual(['tel:+49%2030%201234567']);
   } finally {
     await browser.close();
   }
