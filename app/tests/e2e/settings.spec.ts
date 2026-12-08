@@ -1434,7 +1434,7 @@ function backgroundOf(element: Locator): Promise<string> {
   return element.evaluate((node) => getComputedStyle(node).backgroundColor);
 }
 
-test('lights up a choice under the pointer, but not one that cannot be changed', async () => {
+test('lights up a choice or a button under the pointer, but not one that cannot be used', async () => {
   await browser.close();
   browser = await launch([], { settings: { 'tabs.sleep': false } });
   const page = await openSettings();
@@ -1449,4 +1449,38 @@ test('lights up a choice under the pointer, but not one that cannot be changed',
   await after.hover();
   await expect.poll(() => after.evaluate((node) => node.matches(':hover'))).toBe(true);
   expect(await backgroundOf(after)).toBe(rest);
+
+  // Reset all of the shortcuts cannot be clicked while no shortcut is changed.
+  const exportButton = page.getByRole('button', { name: 'Export settings…' });
+  const resetAll = page
+    .locator('[data-row="shortcuts-reset"]')
+    .getByRole('button', { name: 'Reset all' });
+  await expect(resetAll).toBeDisabled();
+  const unlit = await backgroundOf(resetAll);
+  await exportButton.hover();
+  await expect.poll(() => backgroundOf(exportButton)).not.toBe(unlit);
+  await resetAll.hover();
+  await expect.poll(() => resetAll.evaluate((node) => node.matches(':hover'))).toBe(true);
+  expect(await backgroundOf(resetAll)).toBe(unlit);
+
+  // The primary button of a dialog keeps its accent under the pointer.
+  await page.getByRole('button', { name: 'Reset all settings…' }).click();
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Reset all' });
+  await expect(confirm).toBeVisible();
+  await page.mouse.move(0, 0);
+  const confirmAccent = await backgroundOf(confirm);
+  await confirm.hover();
+  await expect.poll(() => confirm.evaluate((node) => node.matches(':hover'))).toBe(true);
+  expect(await backgroundOf(confirm)).toBe(confirmAccent);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  // The primary button of the restart bar keeps its accent under the pointer.
+  await language.selectOption('de');
+  const restart = page.getByRole('button', { name: 'Restart now' });
+  await page.mouse.move(0, 0);
+  const accent = await backgroundOf(restart);
+  await restart.hover();
+  await expect.poll(() => restart.evaluate((node) => node.matches(':hover'))).toBe(true);
+  expect(await backgroundOf(restart)).toBe(accent);
 });

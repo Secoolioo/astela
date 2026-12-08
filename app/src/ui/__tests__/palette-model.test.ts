@@ -49,6 +49,13 @@ function commands(groups: readonly PaletteGroup[], id: PaletteGroup['id']): Wind
   );
 }
 
+/** The ids of the rows of the settings group. */
+function settingIds(groups: readonly PaletteGroup[]): string[] {
+  return (groups.find((group) => group.id === 'settings')?.rows ?? []).flatMap((row) =>
+    row.kind === 'setting' ? [row.id] : [],
+  );
+}
+
 describe('parseQuery', () => {
   it('narrows the search with a prefix followed by a space', () => {
     expect(parseQuery('> zoom')).toEqual({ scope: 'commands', text: 'zoom' });
@@ -171,6 +178,33 @@ describe('localGroups', () => {
     });
     const inGerman = localGroups('dichte', 'settings', content(), t(german));
     expect(labels(inGerman, 'settings')[0]).toBe('Dichte');
+  });
+
+  // The toolbar's choice of the shield is called Content blocker as well, but the name stands for
+  // the content blocker's own switch, which the settings page underlines for it.
+  it.each([
+    ['content blocker', 'en'],
+    ['Inhaltsblocker', 'de'],
+    ['Inhaltsblocker', 'en'],
+    ['Content blocker', 'de'],
+  ])('lists the content blocker before the toolbar for %s on the %s page', (text, language) => {
+    expect(settingIds(localGroups(text, 'all', content(), t(new Translator(language))))).toEqual([
+      'contentBlocker.enabled',
+      'toolbar.items',
+    ]);
+  });
+
+  it('puts a name that starts with the text before another setting that the search names', () => {
+    // Show home button and Immer sichere Verbindungen verwenden hold the word as a whole word and
+    // come first on the settings page, but a name that starts with the word comes first here.
+    expect(settingIds(localGroups('home', 'settings', content(), t(english)))).toEqual([
+      'home.page',
+      'home.button',
+    ]);
+    expect(settingIds(localGroups('sichere', 'settings', content(), t(german)))).toEqual([
+      'network.secureDns',
+      'privacy.httpsFirst',
+    ]);
   });
 
   it('lists the rows of a section whose name matches', () => {

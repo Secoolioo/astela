@@ -28,7 +28,7 @@ As you type, the palette shows, in this order:
 - **History**, the pages you visited, at most 5;
 - **Web**: a search for what you typed, or the address you typed.
 
-Every word you type must be in the name, the title or the address. Upper and lower case and accents do not count, and English and German words both work, whatever the language of the browser, so `vergrößern` finds **Zoom in**. Some commands have more words that find them, such as `incognito` for **New private window** or `console` for **Developer tools**. The best matches come first: a name that starts with what you typed, then one in which each word starts a word. An address shows once: an open tab before a bookmark, and a bookmark before a visited page.
+Every word you type must be in the name, the title or the address. Upper and lower case and accents do not count, and English and German words both work, whatever the language of the browser, so `vergrößern` finds **Zoom in**. Some commands have more words that find them, such as `incognito` for **New private window** or `console` for **Developer tools**. The best matches come first: a name that starts with what you typed, then, from 0.1.0-beta.8, a setting that your search names, as the [search of the settings](settings.md#find-a-setting) underlines it, such as `content blocker` or `Inhaltsblocker` for **Block ads and trackers**, then one in which each word starts a word. An address shows once: an open tab before a bookmark, and a bookmark before a visited page.
 
 ## Narrowing the search
 

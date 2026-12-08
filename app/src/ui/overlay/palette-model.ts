@@ -1,6 +1,6 @@
 import { newTabUrl } from '../../shared/internal-pages.ts';
 import type { CommandPalette, PaletteItem } from '../../shared/ipc/overlay-contracts.ts';
-import { matchesAll, matchRank, searchWords } from '../../shared/search-text.ts';
+import { holdsWholeWords, matchesAll, matchRank, searchWords } from '../../shared/search-text.ts';
 import type { WindowCommand } from '../../shared/shortcuts.ts';
 import { isMessageKey, type MessageKey } from '../i18n/i18n.ts';
 import {
@@ -191,7 +191,8 @@ function offered(row: SettingsRow, absent: readonly string[]): boolean {
  * last and every command that can run now while nothing is typed, and the commands and the
  * settings that match the text. Every word must be in the name of a command or its keywords,
  * or in the texts of a setting, in any shipped language; a matching name of a section of the
- * settings lists its rows. The best matches come first, ties in the order of the catalog.
+ * settings lists its rows. The best matches come first, ties in the order of the catalog; a
+ * setting that the search names comes right after a name that starts with the text.
  * @param text - What was typed, without the prefix of a scope.
  * @param scope - What the palette searches.
  * @param content - The commands that can run, with their shortcuts, and what the palette ran
@@ -261,11 +262,17 @@ export function localGroups(
           label,
           section: t(section.title),
         };
+        const found = rankOf(label, cachedText(`row:${row.id}`, row.keys, row.words), words);
+        // A row that the search names, by its name in any language or by its further words, as
+        // the settings page underlines it, comes after a name that starts with the text and
+        // before every other match.
+        const byName = holdsWholeWords(cachedText(`name:${row.id}`, [first], row.words), words);
         const rank =
           words.length === 0
             ? 0
-            : (rankOf(label, cachedText(`row:${row.id}`, row.keys, row.words), words) ??
-              (named ? 2 : undefined));
+            : byName
+              ? Math.min(found ?? 0.5, 0.5)
+              : (found ?? (named ? 2 : undefined));
         rows.push({ item, rank });
       }
     }

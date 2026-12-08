@@ -482,7 +482,9 @@ export class SettingsPage extends LitElement {
         justify-content: flex-end;
         gap: var(--space-2);
       }
+      /* A primary button keeps its accent under the pointer, over the light of other buttons. */
       dialog .primary,
+      dialog .primary:hover,
       .restart .primary {
         border-color: var(--accent);
         background: var(--accent);
@@ -574,7 +576,10 @@ export class SettingsPage extends LitElement {
           background-color var(--motion-instant) var(--ease-standard),
           border-color var(--motion-instant) var(--ease-standard);
       }
-      button:hover {
+      /* A button that cannot be clicked stays unlit, as a select that cannot be changed does.
+         :where keeps the rule as weak as before, so that the primary button of the restart bar
+         keeps its accent under the pointer. */
+      button:hover:where(:not(:disabled)) {
         background: var(--surface-hover);
       }
       select:hover:not(:disabled) {
