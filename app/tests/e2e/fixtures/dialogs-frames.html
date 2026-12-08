@@ -9,23 +9,50 @@
     <script>
       // What the dialogs of the frames of the page gave, in their order, as text.
       window.framed = [];
-      // The script that a frame runs at once: it asks and tells the page what came of it.
-      const ask = (kind, message) =>
-        `<script>try { parent.framed.push(String(${kind}(${JSON.stringify(message)}))); }` +
-        `catch (error) { parent.framed.push('threw ' + error.message); }<\/script>`;
+      // What a frame runs to ask: it asks and tells the page what came of it.
+      const question = (kind, message) =>
+        `try { parent.framed.push(String(${kind}(${JSON.stringify(message)}))); }` +
+        `catch (error) { parent.framed.push('threw ' + error.message); }`;
+      // The script that a frame runs at once.
+      const ask = (kind, message) => `<script>${question(kind, message)}<\/script>`;
       const query = new URLSearchParams(location.search);
       const kind = query.get('kind') ?? 'prompt';
       // The frames come when the test asks, once the page has loaded: while a dialog waits, the
       // page cannot be reached.
       window.showFrames = () => {
-        // ?written writes the script into an empty frame, as the try-it pages of tutorials do.
+        // ?written writes the script into an empty frame, as the try-it pages of tutorials do: of
+        // an iframe, or of the element that ?element names, frame or object.
         if (query.has('written')) {
+          const frame = document.createElement(query.get('element') ?? 'iframe');
+          const write = () => {
+            const written = frame.contentDocument;
+            written.open();
+            written.write(ask(kind, 'Written?'));
+            written.close();
+          };
+          if (frame instanceof HTMLObjectElement) {
+            // An object shows its empty document only once it has loaded it.
+            frame.data = 'about:blank';
+            frame.addEventListener('load', write, { once: true });
+            document.body.append(frame);
+          } else {
+            document.body.append(frame);
+            write();
+          }
+        }
+        // ?indexed writes into an empty frame by its index in the frames of the window, as pages
+        // do by the name of a frame, and reaches the frame through its element only then, when
+        // its written document shows the address of the page.
+        if (query.has('indexed')) {
           const frame = document.createElement('iframe');
           document.body.append(frame);
-          const written = frame.contentDocument;
+          const written = frames[frames.length - 1].document;
           written.open();
-          written.write(ask(kind, 'Written?'));
+          written.write(
+            `<script>window.later = () => { ${question(kind, 'Indexed?')} };<\/script>`,
+          );
           written.close();
+          frame.contentWindow.later();
         }
         // ?srcdoc gives the frame its document in an attribute.
         if (query.has('srcdoc')) {

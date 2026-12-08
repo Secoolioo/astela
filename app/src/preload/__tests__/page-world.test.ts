@@ -58,6 +58,11 @@ function electronPrompt(): unknown {
 /** A `prompt()` that a page gives a window itself, such as one with a dialog of its own. */
 const ownPrompt = (): string => 'own';
 
+/** Throws, as a window of another origin does at every look at what it holds. */
+function refuse(): never {
+  throw new DOMException('Blocked a frame from accessing a cross-origin frame.', 'SecurityError');
+}
+
 describe('guardCredentials', () => {
   let reports: string[];
   let cancel: (id: number) => void;
@@ -195,6 +200,8 @@ describe('givePrompt', () => {
     location: { protocol: string };
     document: FakeDocument;
     HTMLIFrameElement: typeof FakeFrame;
+    HTMLFrameElement: typeof FakeFrame;
+    HTMLObjectElement: typeof FakeFrame;
     Document: typeof FakeDocument;
     Element: typeof FakeElement;
     MutationObserver: typeof FakeObserver;
@@ -258,6 +265,8 @@ describe('givePrompt', () => {
       location: { protocol },
       document,
       HTMLIFrameElement: frameClass(),
+      HTMLFrameElement: frameClass(),
+      HTMLObjectElement: frameClass(),
       Document: RealmDocument,
       Element: FakeElement,
       MutationObserver: FakeObserver,
@@ -266,9 +275,16 @@ describe('givePrompt', () => {
     return fake;
   }
 
+  /** The classes of a realm whose elements show a frame. */
+  type FrameElement = 'HTMLIFrameElement' | 'HTMLFrameElement' | 'HTMLObjectElement';
+
   /** A frame element of a window whose content is another window, as the window's realm has it. */
-  function frameIn(parent: FakeWindow, inner: FakeWindow | 'other-origin'): FakeFrame {
-    const frame = new parent.HTMLIFrameElement();
+  function frameIn(
+    parent: FakeWindow,
+    inner: FakeWindow | 'other-origin',
+    element: FrameElement = 'HTMLIFrameElement',
+  ): FakeFrame {
+    const frame = new parent[element]();
     frame.inner = inner;
     return frame;
   }
@@ -360,11 +376,15 @@ describe('givePrompt', () => {
 
   it('leaves a prompt that a window had before the page reached it, as from its own preload', () => {
     givePrompt(ask, true);
-    // The page gave it through the name of the frame, or an srcdoc frame got it from its preload.
-    const inner = windowOf('about:');
-    inner.prompt = ownPrompt;
-    void frameIn(top, inner).contentWindow;
-    expect(inner.prompt).toBe(ownPrompt);
+    // The page gave it through the name of the frame, or the frame got it from its own preload,
+    // as one that loads its document in srcdoc or from an address does.
+    for (const protocol of ['about:', 'https:']) {
+      const inner = windowOf(protocol);
+      inner.prompt = ownPrompt;
+      void frameIn(top, inner).contentWindow;
+      void frameIn(top, inner).contentDocument;
+      expect(inner.prompt).toBe(ownPrompt);
+    }
   });
 
   it('gives the prompt again to a frame that loaded a new document, and to the frames of that', () => {
@@ -391,21 +411,47 @@ describe('givePrompt', () => {
     expect(promptOf(deeper)('Deeper')).toBe('answer');
   });
 
-  it('gives nothing to a window of another origin or one that shows a real address', () => {
+  it('gives nothing to a window of another origin, which refuses every look', () => {
     givePrompt(ask, true);
     expect(frameIn(top, 'other-origin').contentWindow).toBeNull();
-    // A window of another origin refuses the look at its address.
-    const foreign = windowOf('about:');
-    Object.defineProperty(foreign, 'location', {
-      get: () => {
-        throw new DOMException('Blocked a frame', 'SecurityError');
-      },
+    expect(frameIn(top, 'other-origin').contentDocument).toBeNull();
+    const inner = windowOf('https:');
+    const foreign = new Proxy(inner, {
+      has: refuse,
+      get: refuse,
+      set: refuse,
+      defineProperty: refuse,
+      getOwnPropertyDescriptor: refuse,
     });
     expect(frameIn(top, foreign).contentWindow).toBe(foreign);
-    expect(() => promptOf(foreign)()).toThrow('prompt() is not supported.');
-    const real = windowOf('https:');
-    void frameIn(top, real).contentWindow;
-    expect(() => promptOf(real)()).toThrow('prompt() is not supported.');
+    expect(() => promptOf(inner)()).toThrow('prompt() is not supported.');
+  });
+
+  it('gives the prompt to a frame that the page wrote before it reached it, at the address of the page', () => {
+    givePrompt(ask, true);
+    // The page wrote the document of an empty frame by the frame's index, so the document shows
+    // the address of the page, and reaches the frame through its element only later.
+    const written = windowOf('https:');
+    expect(() => promptOf(written)()).toThrow('prompt() is not supported.');
+    void frameIn(top, written).contentWindow;
+    expect(promptOf(written)('Written first')).toBe('answer');
+    // The frames of that frame get it as well.
+    const deeper = windowOf('https:');
+    void frameIn(written, deeper).contentDocument;
+    expect(promptOf(deeper)('Deeper')).toBe('answer');
+  });
+
+  it('gives the prompt through the elements of frames and objects as well', () => {
+    givePrompt(ask, true);
+    for (const element of ['HTMLFrameElement', 'HTMLObjectElement'] as const) {
+      const inner = windowOf('about:');
+      expect(frameIn(top, inner, element).contentDocument).toBe(inner.document);
+      expect(promptOf(inner)(element)).toBe('answer');
+      // Also the elements of the frame's own realm hand it over.
+      const deeper = windowOf('about:');
+      expect(frameIn(inner, deeper, element).contentWindow).toBe(deeper);
+      expect(promptOf(deeper)(element)).toBe('answer');
+    }
   });
 
   it('gives no frame anything where the children are not asked for', () => {

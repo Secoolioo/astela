@@ -520,6 +520,19 @@ test('names an embedded page of another origin whose prompt() asks', async () =>
     await typeNative(browser, 'app://overlay', 'y');
     await clickNative(browser, 'app://overlay', dialogButton('OK'));
     await expect.poll(() => inFrame(browser, frame, 'window.results')).toEqual(['y']);
+    // The page reaches the frame through its element: the window of another origin keeps the
+    // prompt() of its own preload, which names it.
+    await runIn(
+      browser,
+      at('dialogs.html?embed'),
+      `void document.querySelector('iframe').contentWindow`,
+    );
+    await inFrame(browser, frame, `setTimeout(() => ask('prompt', 'Reached'), 0)`);
+    expect(await dialogWith(browser, 'Reached')).toMatchObject({
+      title: `An embedded page at ${new URL(frame).host} says`,
+    });
+    await clickNative(browser, 'app://overlay', dialogButton('OK'));
+    await expect.poll(() => inFrame(browser, frame, 'window.results')).toEqual(['y', '']);
   } finally {
     await browser.close();
   }
@@ -601,6 +614,34 @@ test('asks prompt() of a frame that the page empties and writes into again', asy
   }
 });
 
+test('asks prompt() of a frame that the page wrote by its index before it reached its element', async () => {
+  const browser = await start();
+  try {
+    const url = at('dialogs-frames.html?indexed');
+    await showFrames(browser, url);
+    await answeredInFrame(browser, 'Indexed?', 'OK', 'Max');
+    await expect.poll(() => runIn(browser, url, 'window.framed')).toEqual(['Max']);
+    // The written document shows the address of the page that wrote it.
+    expect(await runIn(browser, url, 'frames[0].location.href')).toBe(url);
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const element of ['frame', 'object'] as const) {
+  test(`asks prompt() of an empty ${element} element whose document the page wrote`, async () => {
+    const browser = await start();
+    try {
+      const url = at(`dialogs-frames.html?written&element=${element}`);
+      await showFrames(browser, url);
+      await answeredInFrame(browser, 'Written?', 'OK', 'Max');
+      await expect.poll(() => runIn(browser, url, 'window.framed')).toEqual(['Max']);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
 /** How the region that the document of a frame at an address marks applies to the window. */
 function regionIn(browser: Browser, address: string): Promise<unknown> {
   return inFrame(
@@ -623,6 +664,32 @@ test('keeps the frame preload of the frames that load a document of their own, n
       await expect.poll(() => regionIn(browser, address)).toBe('none');
     }
     await expect.poll(() => regionIn(browser, 'about:srcdoc')).toBe('none');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('leaves the prompt() of their own preload to the frames that load a document of their own, once the page reaches them', async () => {
+  const browser = await start();
+  try {
+    const url = at('dialogs-frames.html?loaded');
+    await showFrames(browser, url);
+    const addresses = ['address', 'later'].map((name) => at(`app-region-frame.html?${name}`));
+    for (const address of [...addresses, 'about:srcdoc']) {
+      await expect.poll(() => regionIn(browser, address)).toBe('none');
+      await inFrame(browser, address, 'void (window.own = window.prompt)');
+    }
+    await runIn(
+      browser,
+      url,
+      `for (const frame of document.querySelectorAll('iframe')) {
+        void frame.contentWindow;
+        void frame.contentDocument;
+      }`,
+    );
+    for (const address of [...addresses, 'about:srcdoc']) {
+      expect(await inFrame(browser, address, 'window.prompt === window.own')).toBe(true);
+    }
   } finally {
     await browser.close();
   }

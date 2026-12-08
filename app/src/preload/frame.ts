@@ -110,8 +110,9 @@ const askPrompt = (message: string, value: string): string | null => {
 
 /**
  * Puts that `prompt()` in the page's own world in place of Electron's, which only throws, and
- * with `children` also in the same-origin frames without a preload that the page reaches through
- * their frame element (`givePrompt`, ADR 0060).
+ * with `children` also in the same-origin frames without a preload, such as empty or written
+ * ones, that the page reaches through their iframe, frame or object element (`givePrompt`,
+ * ADR 0060).
  */
 const installPrompt = (children: boolean): void => {
   contextBridge.executeInMainWorld({ func: givePrompt, args: [askPrompt, children] });

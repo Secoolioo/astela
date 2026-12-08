@@ -139,20 +139,22 @@ type Realm = Window & typeof globalThis;
 /**
  * Gives the page's world a `prompt()` that asks the browser, in place of Electron's, which only
  * throws, and with `children` also the windows of its same-origin frames that run no preload:
- * Electron runs none in an empty iframe of `about:blank`, nor in one whose document
- * the page wrote with `document.open()` and `document.write()`, as tutorials do. The
- * `contentWindow` and `contentDocument` of every frame element hand the function over before they
- * return the window, so a script that the page writes into a frame through them already finds it.
- * Nothing else looks at a frame: reading its window before its own document loads would keep a
- * document of the same origin from running its preload, and a look at the frames that the page
- * adds would call functions of the page's world that the page can watch. A frame that the page
- * reaches only by its name, its index or `window.open()` keeps Electron's function. Only a window
- * that shows `about:` and that the page may reach gets the function, and only in place of
- * Electron's, which is native code: a window of another origin refuses the look at its address,
- * one that shows a real address runs its own preload, and a `prompt` that the page or the preload
- * of an `srcdoc` frame gave the window stays. The window of a frame that the page opens anew keeps
- * the function, and a frame that loads a new document shows a new window behind the same
- * `contentWindow`, which gets the function again.
+ * Electron runs none in an empty frame of `about:blank`, nor in one whose document the page
+ * wrote with `document.open()` and `document.write()`, as tutorials do; the written document
+ * keeps the window and shows the address of the page that wrote it. The `contentWindow` and
+ * `contentDocument` of every iframe, frame and object element hand the function over before they
+ * return the window, so a script that the page writes into a frame through them already finds it,
+ * and a frame that the page wrote by its name or its index gets it once the page reaches it
+ * through its element. Nothing else looks at a frame: reading its window before its own document
+ * loads would keep a document of the same origin from running its preload, and a look at the
+ * frames that the page adds would call functions of the page's world that the page can watch. A
+ * frame that the page reaches only by its name, its index or `window.open()` keeps Electron's
+ * function. Only a window that the page may reach gets the function, whatever address it shows,
+ * and only in place of Electron's, which is native code: a window of another origin refuses every
+ * look, and a `prompt` that the page or the frame's own preload gave the window stays, as in a
+ * frame that loads its document from an address or in `srcdoc`. The window of a frame that the
+ * page opens anew keeps the function, and a frame that loads a new document shows a new window
+ * behind the same `contentWindow`, which gets the function again.
  * @param ask - Asks the browser the question and gives the answer: the text, or `null` for Cancel.
  * @param children - Whether the windows of frames get the function too.
  */
@@ -175,7 +177,7 @@ export function givePrompt(
   // The text of a function as the engine gives it, taken before the page's scripts run.
   // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply calls it with the function that it reads
   const text = Function.prototype.toString;
-  // The realms whose frame elements hand the function over, each by its own class of them: a
+  // The realms whose frame elements hand the function over, each by its own class of iframes: a
   // frame that loads a new document shows a new realm behind the same window.
   const watched = new WeakSet<object>();
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- sent as text, see above
@@ -190,10 +192,10 @@ export function givePrompt(
         typeof reached === 'object' && reached !== null && 'defaultView' in reached
           ? reached.defaultView
           : reached;
+      // A window of another origin refuses this look, as every other.
       if (!isRealm(target)) return;
-      if (target.location.protocol !== 'about:') return;
       // Only Electron's function, which is native code, makes way: a `prompt` that the page or
-      // the preload of an `srcdoc` frame gave the window stays.
+      // the frame's own preload gave the window stays.
       const current: unknown = target.prompt;
       if (
         typeof current === 'function' &&
@@ -211,21 +213,27 @@ export function givePrompt(
     }
   };
   const watch = (target: Realm): void => {
-    for (const name of ['contentWindow', 'contentDocument'] as const) {
-      const descriptor = Object.getOwnPropertyDescriptor(target.HTMLIFrameElement.prototype, name);
-      // oxlint-disable-next-line typescript/unbound-method -- a getter, which the wrapper calls with its element
-      const original = descriptor?.get;
-      if (original === undefined) continue;
-      Object.defineProperty(target.HTMLIFrameElement.prototype, name, {
-        ...descriptor,
-        get: new Proxy(original, {
-          apply(getter, self: unknown, args: unknown[]): unknown {
-            const result: unknown = Reflect.apply(getter, self, args);
-            reach(result);
-            return result;
-          },
-        }),
-      });
+    for (const { prototype } of [
+      target.HTMLIFrameElement,
+      target.HTMLFrameElement,
+      target.HTMLObjectElement,
+    ]) {
+      for (const name of ['contentWindow', 'contentDocument'] as const) {
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+        // oxlint-disable-next-line typescript/unbound-method -- a getter, which the wrapper calls with its element
+        const original = descriptor?.get;
+        if (original === undefined) continue;
+        Object.defineProperty(prototype, name, {
+          ...descriptor,
+          get: new Proxy(original, {
+            apply(getter, self: unknown, args: unknown[]): unknown {
+              const result: unknown = Reflect.apply(getter, self, args);
+              reach(result);
+              return result;
+            },
+          }),
+        });
+      }
     }
   };
   watched.add(window.HTMLIFrameElement);
