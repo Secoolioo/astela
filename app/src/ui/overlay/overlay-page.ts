@@ -1022,6 +1022,7 @@ export class OverlayPage extends LitElement {
       <section
         class="popover"
         role="dialog"
+        tabindex="-1"
         aria-label=${this.t('shell.blocker')}
         data-surface
         data-anchor=${anchorText(content.anchor)}
@@ -1189,6 +1190,7 @@ export class OverlayPage extends LitElement {
       <section
         class="popover"
         role="dialog"
+        tabindex="-1"
         aria-labelledby="protected-media-title"
         data-surface
         data-anchor=${anchorText(popover.anchor)}
@@ -1344,6 +1346,7 @@ export class OverlayPage extends LitElement {
       <section
         class="popover wide"
         role="dialog"
+        tabindex="-1"
         aria-labelledby="downloads-title"
         data-surface
         data-anchor=${anchorText(list.anchor)}
@@ -1373,6 +1376,7 @@ export class OverlayPage extends LitElement {
       <section
         class="popover wide"
         role="dialog"
+        tabindex="-1"
         aria-labelledby="popups-title"
         data-surface
         data-anchor=${anchorText(content.anchor)}

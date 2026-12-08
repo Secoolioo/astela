@@ -393,6 +393,41 @@ test('shows a tab that a click chooses or closes at once, before the browser ans
   }
 });
 
+test('marks the active tab in forced colors, which take the colors of surfaces away', async () => {
+  const browser = await launch();
+  try {
+    const shell = browser.shell;
+    await shell.getByRole('button', { name: 'New tab' }).click();
+    await expect(shell.getByRole('tab')).toHaveCount(2);
+    await shell.emulateMedia({ forcedColors: 'active' });
+    const colors = await shell.evaluate(() => {
+      const root = document.querySelector('app-shell')?.shadowRoot;
+      const [other, active] = root?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [];
+      const surface = root?.querySelector<HTMLElement>('.indicator');
+      if (
+        other === undefined ||
+        active === undefined ||
+        surface === null ||
+        surface === undefined
+      ) {
+        throw new Error('The tab strip is missing');
+      }
+      const canvas = document.createElement('div');
+      canvas.style.background = 'Canvas';
+      document.body.append(canvas);
+      const background = getComputedStyle(canvas).backgroundColor;
+      canvas.remove();
+      return {
+        text: getComputedStyle(active).color !== getComputedStyle(other).color,
+        surface: getComputedStyle(surface).backgroundColor !== background,
+      };
+    });
+    expect(colors).toEqual({ text: true, surface: true });
+  } finally {
+    await browser.close();
+  }
+});
+
 test('animates tabs that open and close, but not when the system asks for reduced motion', async () => {
   const browser = await launch();
   try {
