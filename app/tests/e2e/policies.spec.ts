@@ -876,6 +876,15 @@ test('locks the sites without blocking by policy, in the shield, the settings an
       await expect(blockHere).toBeChecked();
       await expect(blockHere).toBeDisabled();
       await expect(popover.getByText('Managed by your organization')).toBeVisible();
+      // The locked switch cannot take the focus, so the popover takes it itself, without a ring.
+      await expect
+        .poll(() =>
+          popover.evaluate((dialog) => ({
+            focused: (dialog.getRootNode() as ShadowRoot).activeElement === dialog,
+            ring: getComputedStyle(dialog).outlineStyle,
+          })),
+        )
+        .toEqual({ focused: true, ring: 'none' });
       await overlay.keyboard.press('Escape');
       await expect.poll(() => overlayAttached(browser)).toBe(false);
       // Site information has the same switch, which the policy locks as well.

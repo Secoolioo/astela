@@ -448,6 +448,37 @@ test('gives the focus back to the shield button after it opened with the keyboar
   }
 });
 
+test('takes the focus itself while the blocker is off, so the keyboard goes on from there', async () => {
+  const browser = await launch([], { settings: { 'contentBlocker.enabled': false } });
+  try {
+    const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(`${server.origin}/blocker.html`);
+    await address.press('Enter');
+    await waitForPage(browser, (url) => url.endsWith('/blocker.html'));
+    const shield = browser.shell.getByRole('button', { name: 'Content blocker: off on this site' });
+    await focusPage(browser, browser.shell);
+    await shield.focus();
+    await shield.press('Enter');
+    const overlay = await overlayPage(browser);
+    const popover = overlay.getByRole('dialog', { name: 'Content blocker' });
+    await expect(popover.getByRole('switch', { name: 'Block ads on 127.0.0.1' })).toBeDisabled();
+    await expect(popover).toContainText('The content blocker is off.');
+    // The switch cannot take the focus, so the popover takes it itself, without a ring.
+    await expect
+      .poll(() =>
+        popover.evaluate((dialog) => ({
+          focused: (dialog.getRootNode() as ShadowRoot).activeElement === dialog,
+          ring: getComputedStyle(dialog).outlineStyle,
+        })),
+      )
+      .toEqual({ focused: true, ring: 'none' });
+    await overlay.keyboard.press('Tab');
+    await expect(popover.getByRole('button', { name: 'Content blocker settings' })).toBeFocused();
+  } finally {
+    await browser.close();
+  }
+});
+
 test('animates popovers in and out, and nothing moves with reduced motion', async () => {
   const browser = await launch();
   try {

@@ -512,8 +512,8 @@ export class OverlayPage extends LitElement {
       .buttons[data-arming] button:disabled {
         opacity: 1;
       }
-      /* A question, or a popover without a field, takes the focus itself; its buttons show the
-         ring once they have it. */
+      /* A question, or a popover without a field that can be used, takes the focus itself; its
+         buttons show the ring once they have it. */
       .dialog:focus-visible,
       section.popover:focus-visible {
         outline: none;
@@ -785,7 +785,8 @@ export class OverlayPage extends LitElement {
       });
       return;
     }
-    // What opens takes the focus, so the keyboard reaches its first field, switch or choice. A
+    // What opens takes the focus, so the keyboard reaches its first field, switch or choice
+    // that can be used, or else the popover itself, as when a policy locks its switch. A
     // question gets it itself, not on a button, so a key meant for the page decides nothing.
     // The suggestions leave the focus in the address bar, where the typing goes on, and menus
     // and the bookmark's popover give it to their first item or field themselves.
@@ -797,8 +798,9 @@ export class OverlayPage extends LitElement {
     ) {
       void this.updateComplete.then(() =>
         (
-          this.renderRoot.querySelector<HTMLElement>('.current input, .current .source') ??
-          this.renderRoot.querySelector<HTMLElement>('.current [role="dialog"]')
+          this.renderRoot.querySelector<HTMLElement>(
+            '.current input:not(:disabled), .current .source',
+          ) ?? this.renderRoot.querySelector<HTMLElement>('.current [role="dialog"]')
         )?.focus(),
       );
     }
