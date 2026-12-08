@@ -305,10 +305,12 @@ export const TogglePictureInPicture = defineRequest({
  * the focus in one of their controls; whether the shell drew them hidden, a frame ago, so that
  * their regions move no window; and whether the window took the pointer from their title row
  * for as long as the pointer shows them there, as the frame of a window that is not maximized
- * does in a strip at its top, where it resizes the window. The shell sends it when one of them
- * changes; the browser gives the page the keys when the focus leaves the rows and the shell
- * keeps it, lays the page above the shell once the shell drew the rows hidden, and asks the
- * system where the pointer is once the window took it.
+ * does in a strip at its top, where it resizes the window. With them goes the room that the
+ * window controls take at the start and at the end of the title row, in CSS pixels, where such
+ * a pointer shows no rows. The shell sends it when one of the holds changes; the browser gives
+ * the page the keys when the focus leaves the rows and the shell keeps it, lays the page above
+ * the shell once the shell drew the rows hidden, and asks the system where the pointer is once
+ * the window took it.
  */
 export const HoldTopRows = defineRequest({
   channel: 'shell.holdTopRows',
@@ -317,6 +319,10 @@ export const HoldTopRows = defineRequest({
     focus: v.boolean(),
     hidden: v.boolean(),
     taken: v.boolean(),
+    controls: v.strictObject({
+      start: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20000)),
+      end: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20000)),
+    }),
   }),
   response: Done,
   capability: 'shell',

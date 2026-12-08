@@ -482,14 +482,19 @@ test('shows the hidden rows where the window takes the pointer from the top of t
     const shown = async (): Promise<boolean | undefined> =>
       (await shellState(browser.shell)).layout.hiding?.shown;
     await expect.poll(shown, { timeout: 10_000 }).toBe(false);
-    // A point on the window controls, beside the part of the title row that they leave free.
-    const controls = await browser.shell.evaluate(() => {
+    // A point on the window controls, beside the part of the title row that they leave free,
+    // and a point of that part at the top of the row, right beside the controls.
+    const { controls, beside } = await browser.shell.evaluate(() => {
       const overlay = Reflect.get(navigator, 'windowControlsOverlay') as {
         getTitlebarAreaRect(): DOMRect;
       };
       const free = overlay.getTitlebarAreaRect();
-      const x = free.x > 0 ? free.x / 2 : (free.right + innerWidth) / 2;
-      return { x: Math.round(x), y: Math.round(free.height / 2) };
+      const start = free.x > 0;
+      const x = start ? free.x / 2 : (free.right + innerWidth) / 2;
+      return {
+        controls: { x: Math.round(x), y: Math.round(free.height / 2) },
+        beside: { x: start ? Math.ceil(free.x) : Math.floor(free.right) - 1, y: 2 },
+      };
     });
     /**
      * The pointer reaches the title row, and the shell loses it at once at a point, before the
@@ -546,6 +551,11 @@ test('shows the hidden rows where the window takes the pointer from the top of t
     expect(await staysHidden({ x: 300, y: -20 })).toBe(true);
     expect(await staysHidden(controls)).toBe(true);
     expect(await staysHidden({ x: 300, y: 2 }, { x: 300, y: -20 })).toBe(true);
+    // Below the strip, the shell loses the pointer to another window that lies over the row.
+    expect(await staysHidden({ x: 300, y: 20 })).toBe(true);
+    // The pointer that crosses the strip right beside the window controls and rests on them
+    // leaves the rows hidden too.
+    expect(await staysHidden(beside, controls)).toBe(true);
   } finally {
     await browser.close();
   }

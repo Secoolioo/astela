@@ -1385,6 +1385,8 @@ export class AppShell extends LitElement {
   private windowControls: WindowControls | undefined;
   /** The room for the window controls that the top row has, to change it only when it moves. */
   private titleBarRoom = '';
+  /** The room that the window controls take at the start and at the end of the top row. */
+  private roomOfControls: { readonly start: number; readonly end: number } = { start: 0, end: 0 };
   /** Whether the browser made the overlay ready for the menu, which it does once. */
   private overlayPrepared = false;
   /** Whether the pointer holds rows that hide open: it reached them and did not leave them. */
@@ -3980,6 +3982,7 @@ export class AppShell extends LitElement {
     if (titleBar === null) {
       delete this.dataset['titlebar'];
       this.titleBarRoom = '';
+      this.roomOfControls = { start: 0, end: 0 };
       return;
     }
     const controls = this.windowControls;
@@ -3993,6 +3996,7 @@ export class AppShell extends LitElement {
     const key = JSON.stringify(room);
     if (key === this.titleBarRoom) return;
     this.titleBarRoom = key;
+    this.roomOfControls = { start: room.start, end: room.end };
     this.dataset['titlebar'] = room.side;
     this.style.setProperty('--titlebar-start', `${String(room.start)}px`);
     this.style.setProperty('--titlebar-end', `${String(room.end)}px`);
@@ -4056,9 +4060,9 @@ export class AppShell extends LitElement {
   };
 
   /**
-   * The pointer left the title row before the rows showed. Where the shell lost it within the
-   * row, between the window controls, the window took it, as the frame of a window that is not
-   * maximized does in a strip at its top, where it resizes the window, and the shell gets no
+   * The pointer left the title row before the rows showed. Where the shell lost it at the top of
+   * the row, between the window controls, the window took it, as the frame of a window that is
+   * not maximized does in a strip at its top, where it resizes the window, and the shell gets no
    * more events of the pointer: once the pointer would have shown the rows, the browser asks
    * the system whether it is still there.
    */
@@ -4188,7 +4192,9 @@ export class AppShell extends LitElement {
     )
       return;
     this.sentHolds = holds;
-    void this.bridge?.invoke('shell.holdTopRows', holds);
+    // The room of the window controls goes along: it counts only once the window took the
+    // pointer, which the shell tells as it happens.
+    void this.bridge?.invoke('shell.holdTopRows', { ...holds, controls: this.roomOfControls });
   }
 
   /**

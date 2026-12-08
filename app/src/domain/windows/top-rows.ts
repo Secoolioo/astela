@@ -91,26 +91,32 @@ export function rowsHiding(input: TopRowsInput): RowsHiding | null {
 
 /**
  * Whether the system's pointer is over the rows of a window, which are as wide as its content
- * area and lie at its top: over the rows while they show, and over what stays of them while
- * they hide. The browser asks the system where its pointer is when the shell cannot follow it:
- * over a region of the rows that moves the window, and where the window took it from the title
- * row, as the frame of a window that is not maximized does in a strip at its top, where it
- * resizes the window.
+ * area and lie at its top: over the rows while they show, and over what stays of them between
+ * the window controls while they hide. The browser asks the system where its pointer is when
+ * the shell cannot follow it: over a region of the rows that moves the window, and where the
+ * window took it from the title row, as the frame of a window that is not maximized does in a
+ * strip at its top, where it resizes the window. A pointer that went on from there to the
+ * window controls shows no rows.
  * @param pointer - Where the pointer is on the screen.
  * @param content - The content area of the window on the screen.
  * @param hiding - The rows.
  * @param rowsHeight - How high the rows are while they show.
+ * @param controls - The room that the window controls take at the start and at the end of the
+ *   title row.
  */
 export function pointerOverRows(
   pointer: { readonly x: number; readonly y: number },
   content: WindowBounds,
   hiding: RowsHiding,
   rowsHeight: number,
+  controls: { readonly start: number; readonly end: number },
 ): boolean {
   const height = hiding.shown ? rowsHeight : hiding.height;
+  const start = hiding.shown ? 0 : controls.start;
+  const end = hiding.shown ? 0 : controls.end;
   return (
-    pointer.x >= content.x &&
-    pointer.x < content.x + content.width &&
+    pointer.x >= content.x + start &&
+    pointer.x < content.x + content.width - end &&
     pointer.y >= content.y &&
     pointer.y < content.y + height
   );

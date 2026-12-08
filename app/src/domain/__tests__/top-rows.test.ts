@@ -115,11 +115,14 @@ describe('pointerOverRows', () => {
   /** Rows of 80 px that hide and keep a title row of 44 px, or show. */
   const hidden: RowsHiding = { shown: false, rest: 'title', height: 44 };
   const shown: RowsHiding = { ...hidden, shown: true };
+  /** Window controls that take 138 px at the end of the title row. */
+  const controls = { start: 0, end: 138 };
   /** Which of the points 50 px into the content, at the heights given, are over the rows. */
   const over = (hiding: RowsHiding, ys: readonly number[]): boolean[] =>
-    ys.map((y) => pointerOverRows({ x: 150, y }, content, hiding, 80));
-  /** Whether the point at a place across the content, 2 px below its top, is over hidden rows. */
-  const at = (x: number): boolean => pointerOverRows({ x, y: 52 }, content, hidden, 80);
+    ys.map((y) => pointerOverRows({ x: 150, y }, content, hiding, 80, controls));
+  /** Which of the points across the content, 2 px below its top, are over the rows. */
+  const across = (hiding: RowsHiding, xs: readonly number[], room = controls): boolean[] =>
+    xs.map((x) => pointerOverRows({ x, y: 52 }, content, hiding, 80, room));
 
   it('takes the rows while they show, and what stays of them while they hide', () => {
     expect(over(shown, [49, 50, 93, 94, 129, 130])).toEqual([false, true, true, true, true, false]);
@@ -129,7 +132,18 @@ describe('pointerOverRows', () => {
   });
 
   it('takes only the width of the content', () => {
-    expect([99, 100, 899, 900].map(at)).toEqual([false, true, true, false]);
+    const noControls = { start: 0, end: 0 };
+    expect(across(hidden, [99, 100, 899, 900], noControls)).toEqual([false, true, true, false]);
+    expect(across(shown, [99, 100, 899, 900])).toEqual([false, true, true, false]);
+  });
+
+  it('leaves the window controls out while the rows hide', () => {
+    // The controls take the room from 762 to 900 on the screen.
+    expect(across(hidden, [761, 762, 899])).toEqual([true, false, false]);
+    expect(across(shown, [761, 762, 899])).toEqual([true, true, true]);
+    // Or 38 px at each end of the row, as a Linux desktop may put them.
+    const both = { start: 38, end: 38 };
+    expect(across(hidden, [137, 138, 861, 862], both)).toEqual([false, true, true, false]);
   });
 });
 

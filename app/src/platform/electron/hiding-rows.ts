@@ -36,6 +36,11 @@ class RowsOfWindow implements HidingRows {
   /** Whether the window took the pointer from the title row, as the shell last told. */
   private taken = false;
   /**
+   * The room that the window controls take at the start and at the end of the title row, as
+   * the shell last told, where a pointer that the window took shows no rows.
+   */
+  private controls: RowHoldsOfShell['controls'] = { start: 0, end: 0 };
+  /**
    * Checks where the pointer is while the shell lost it over the rows that show, as over a
    * region that moves the window, or once the window took it from the title row, until the
    * pointer left them.
@@ -141,16 +146,20 @@ class RowsOfWindow implements HidingRows {
     }
   }
 
-  hold({ pointer, focus, hidden, taken }: RowHoldsOfShell): void {
+  hold({ pointer, focus, hidden, taken, controls }: RowHoldsOfShell): void {
     const left = this.focus && !focus;
     const lost = this.pointer && !pointer;
-    // The window took the pointer from the title row and kept it for as long as the title row
-    // needs to show the rows: they show while the system's pointer is over what stays of them.
-    const took = taken && !this.taken;
+    // The frame of a window that is not maximized took the pointer from the title row and kept
+    // it for as long as the title row needs to show the rows: they show while the system's
+    // pointer is over what stays of them. A maximized window keeps no such strip: there,
+    // another window that lies over it took the pointer, and the rows stay hidden below it.
+    const base = this.host.window.window;
+    const took = taken && !this.taken && !base.isDestroyed() && !base.isMaximized();
     this.pointer = pointer;
     this.focus = focus;
     this.drawnHidden = hidden;
     this.taken = taken;
+    this.controls = controls;
     if (pointer || (this.hiding?.shown !== true && !took)) this.stopCursor();
     else if ((lost || took) && this.cursorOverRows()) {
       this.cursorChecks = 0;
@@ -195,13 +204,20 @@ class RowsOfWindow implements HidingRows {
 
   /**
    * Whether the system's pointer is over the rows while they show, which are as wide as the
-   * window's content, at its top, or over what stays of them while they hide.
+   * window's content, at its top, or over what stays of them between the window controls while
+   * they hide.
    */
   private cursorOverRows(): boolean {
     const base = this.host.window.window;
     if (this.hiding === null || base.isDestroyed()) return false;
     const point = screen.getCursorScreenPoint();
-    return pointerOverRows(point, base.getContentBounds(), this.hiding, this.rowsHeight);
+    return pointerOverRows(
+      point,
+      base.getContentBounds(),
+      this.hiding,
+      this.rowsHeight,
+      this.controls,
+    );
   }
 
   /**

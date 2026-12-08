@@ -36,12 +36,19 @@ export function controlsRoom(
 }
 
 /**
+ * How high the strip at the top of a window that is not maximized can be, where the frame of
+ * the window takes the pointer to resize the window, in CSS pixels: 5 on Linux, Electron's
+ * `kResizeInsideBoundsSize`, and about 8 on Windows, the resize border of the system.
+ */
+const resizeStrip = 12;
+
+/**
  * Whether the window took the pointer from the title row of rows that hide, by the point where
- * the shell lost it: a point of the part of the row that the window controls leave free. There,
- * the frame of a window on Windows or Linux that is not maximized resizes the window from a
- * strip at its top, 5 px high on Linux, and the shell gets no events of the pointer, as if it
- * had left; a pointer that leaves the window, goes to the window controls or to the page leaves
- * the shell elsewhere.
+ * the shell lost it: a point of the strip at the top of the row, in the part that the window
+ * controls leave free. There, the frame of a window on Windows or Linux that is not maximized
+ * resizes the window, and the shell gets no events of the pointer, as if it had left. A pointer
+ * that leaves the window, goes to the window controls or to the page leaves the shell
+ * elsewhere, and so does one that goes to another window lying over the row below the strip.
  * @param point - Where the shell lost the pointer, in CSS pixels.
  * @param free - The part of the title row that the window controls leave free, which the
  *   Window Controls Overlay API calls the title bar area: as high as the row.
@@ -54,6 +61,6 @@ export function windowTookPointer(
     point.x >= free.x &&
     point.x < free.x + free.width &&
     point.y >= free.y &&
-    point.y < free.y + free.height
+    point.y < free.y + Math.min(free.height, resizeStrip)
   );
 }
