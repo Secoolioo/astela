@@ -185,7 +185,12 @@ describe('localGroups', () => {
     const all = localGroups('', 'settings', content(), t(english));
     const ids = (all[0]?.rows ?? []).flatMap((row) => (row.kind === 'setting' ? [row.id] : []));
     expect(ids.filter((id) => id.startsWith('shortcut-'))).toEqual([]);
-    expect(ids).toContain('shortcuts-reset');
+    // The row of all shortcuts stays; its name finds it wherever it is in the list.
+    const shortcuts = (
+      localGroups('shortcuts', 'settings', content(), t(english))[0]?.rows ?? []
+    ).flatMap((row) => (row.kind === 'setting' ? [row.id] : []));
+    expect(shortcuts).toContain('shortcuts-reset');
+    expect(shortcuts.filter((id) => id.startsWith('shortcut-'))).toEqual([]);
     expect(ids).toContain('commandPalette.enabled');
     expect(ids).not.toContain('startup.urls');
     const offered = settingsIndex
