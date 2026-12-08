@@ -286,8 +286,9 @@ export class PolicyService implements Disposable {
         continue;
       }
       let parsed = v.safeParse(definition.schema, item.value);
-      if (!parsed.success && (item.value === 0 || item.value === 1)) {
-        // The Windows registry stores booleans as DWORD 0 or 1.
+      if (!parsed.success && fromRegistry(item) && (item.value === 0 || item.value === 1)) {
+        // The Windows registry stores booleans as DWORD 0 or 1; a file of JSON or a property
+        // list has true and false, as Chrome expects there.
         const asBoolean = v.safeParse(definition.schema, item.value === 1);
         if (asBoolean.success) {
           parsed = asBoolean;
@@ -298,12 +299,14 @@ export class PolicyService implements Disposable {
         continue;
       }
       const target = item.level === 'mandatory' ? mandatory : recommended;
-      if (target.has(item.name)) {
+      // A recommended value applies only while no mandatory value of the policy does.
+      if (target.has(item.name) || mandatory.has(item.name)) {
         reject('overridden', 'A value with higher precedence applies');
         continue;
       }
       target.set(item.name, { value: parsed.output, scope: item.scope, source: item.source });
-      statuses.push({ ...item, value: parsed.output, state: 'applied' });
+      // The status keeps the value that the organization set, not what the browser makes of it.
+      statuses.push({ ...item, state: 'applied' });
     }
     const before = this.snapshot();
     this.mandatory = mandatory;
@@ -332,6 +335,11 @@ export class PolicyService implements Disposable {
     }
     return snapshot;
   }
+}
+
+/** Whether a value comes from the Windows registry, whose sources start with its hive. */
+function fromRegistry(value: RawPolicyValue): boolean {
+  return /^HK(?:LM|CU)\\/.test(value.source);
 }
 
 /** Sort key for precedence: mandatory before recommended, machine before user. */

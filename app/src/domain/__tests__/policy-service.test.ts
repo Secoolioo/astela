@@ -37,6 +37,12 @@ const value = (
   scope: RawPolicyValue['scope'] = 'machine',
 ): RawPolicyValue => ({ name, value: val, level, scope, source: `${scope}:${level}` });
 
+/** A value of the policy that blocks third-party cookies, as the registry gives it. */
+const fromRegistry = (set: unknown, hive = 'HKLM'): RawPolicyValue => ({
+  ...value('BlockThirdPartyCookies', set),
+  source: `${hive}\\SOFTWARE\\Policies\\Astela`,
+});
+
 function service(cache?: PolicyCache): {
   policies: PolicyService;
   provider: FakeProvider;
@@ -95,7 +101,48 @@ describe('PolicyService', () => {
     await policies.refresh();
     expect(policies.getMandatory('HomepageLocation')?.value).toBe('https://machine.example/');
     expect(policies.isLocked('startup.homepage')).toBe(true);
-    expect(policies.statuses().map((s) => s.state)).toEqual(['applied', 'overridden', 'applied']);
+    expect(policies.statuses().map((s) => s.state)).toEqual([
+      'applied',
+      'overridden',
+      'overridden',
+    ]);
+  });
+
+  it('lets a recommended value apply only while no mandatory value of the policy does', async () => {
+    const { policies, provider } = service();
+    const recommended = value('HomepageLocation', 'https://recommended.example/', 'recommended');
+    provider.result = {
+      values: [value('HomepageLocation', 'https://mandatory.example/'), recommended],
+      errors: [],
+    };
+    await policies.refresh();
+    expect(policies.statuses().map((s) => s.state)).toEqual(['applied', 'overridden']);
+    expect(policies.getRecommended('HomepageLocation')).toBeUndefined();
+    // A mandatory value that is not valid gives way.
+    provider.result = {
+      values: [value('HomepageLocation', 'not an address'), recommended],
+      errors: [],
+    };
+    expect(await policies.refresh()).toEqual(['HomepageLocation']);
+    expect(policies.statuses().map((s) => s.state)).toEqual(['invalid', 'applied']);
+    expect(policies.getRecommended('HomepageLocation')?.value).toBe('https://recommended.example/');
+  });
+
+  it('lists the value that the organization set, not the value that the browser makes of it', async () => {
+    const Restore = definePolicy({
+      name: 'RestoreOnStartup',
+      schema: v.pipe(
+        v.picklist([1, 5]),
+        v.transform((set) => (set === 1 ? 'restore' : 'newtab')),
+      ),
+    });
+    const provider = new FakeProvider();
+    const logger = new SinkLogger(new RingBufferLogSink(), new ManualClock(), { scope: 't' });
+    const policies = new PolicyService([Restore], [provider], new PolicyLog(logger));
+    provider.result = { values: [value('RestoreOnStartup', 1)], errors: [] };
+    await policies.refresh();
+    expect(policies.getMandatory('RestoreOnStartup')?.value).toBe('restore');
+    expect(policies.statuses()).toMatchObject([{ value: 1, state: 'applied' }]);
   });
 
   it('reports unknown, invalid, wrong-level and non-machine sensitive values', async () => {
@@ -259,17 +306,35 @@ describe('PolicyService', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
-  it('accepts registry DWORD 0 and 1 for boolean policies', async () => {
-    const Flag = definePolicy({ name: 'DeveloperToolsAvailability', schema: v.boolean() });
+  it('accepts 0 and 1 for boolean policies from the registry only, which stores them so', async () => {
+    const Flag = definePolicy({ name: 'BlockThirdPartyCookies', schema: v.boolean() });
     const provider = new FakeProvider();
     const logger = new SinkLogger(new RingBufferLogSink(), new ManualClock(), { scope: 't' });
     const policies = new PolicyService([Flag], [provider], new PolicyLog(logger));
-    provider.result = { values: [value('DeveloperToolsAvailability', 0)], errors: [] };
+    provider.result = { values: [fromRegistry(0)], errors: [] };
     await policies.refresh();
-    expect(policies.getMandatory('DeveloperToolsAvailability')?.value).toBe(false);
-    provider.result = { values: [value('DeveloperToolsAvailability', 3)], errors: [] };
+    expect(policies.getMandatory('BlockThirdPartyCookies')?.value).toBe(false);
+    provider.result = { values: [fromRegistry(1, 'HKCU')], errors: [] };
+    await policies.refresh();
+    expect(policies.getMandatory('BlockThirdPartyCookies')?.value).toBe(true);
+    provider.result = { values: [fromRegistry(3)], errors: [] };
     await policies.refresh();
     expect(policies.statuses()[0]?.state).toBe('invalid');
+    // A file of JSON or a property list has true and false, as Chrome expects there.
+    for (const set of [0, 1]) {
+      provider.result = {
+        values: [
+          {
+            ...value('BlockThirdPartyCookies', set),
+            source: '/etc/astela/policies/managed/a.json',
+          },
+        ],
+        errors: [],
+      };
+      await policies.refresh();
+      expect(policies.statuses()[0]?.state).toBe('invalid');
+      expect(policies.getMandatory('BlockThirdPartyCookies')).toBeUndefined();
+    }
   });
 
   it('notifies only about changed policies', async () => {
