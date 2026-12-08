@@ -4,7 +4,11 @@
  * Electron's preloads run in world 999.
  */
 
-/** The scriptlets of the content blocker that must not run in the page's own world. */
+/**
+ * The scriptlets of the content blocker that must not run in the page's own world, and the
+ * evaluator of its procedural filters, which the frame preload runs there in the frames whose
+ * rules hold such filters (ADR 0076).
+ */
 export const scriptletWorld = 1001;
 
 /** The tools of the browser for pages, such as the reader view (ADR 0057). */

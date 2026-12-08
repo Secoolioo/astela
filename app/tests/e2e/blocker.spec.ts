@@ -66,6 +66,8 @@ for (const enabled of [true, false]) {
           )
           .toBe(enabled ? 'none' : 'block');
       }
+      // Procedural rules, too, hide and remove elements only while the blocker is on.
+      expect(await proceduralRules(browser)).toEqual({ hidden: enabled, removed: enabled });
     } finally {
       await browser.close();
     }
@@ -139,6 +141,8 @@ test('counts blocked requests and switches the blocker off for one site', async 
     await popover.getByRole('button', { name: 'Content blocker settings' }).click();
     await waitForPage(browser, (url) => url.startsWith('app://settings'));
     await expect.poll(() => overlayAttached(browser)).toBe(false);
+    // Nor do the procedural rules of the site apply.
+    expect(await proceduralRules(browser)).toEqual({ hidden: false, removed: false });
   } finally {
     await browser.close();
   }
@@ -291,7 +295,7 @@ test('serves stand-ins for redirected scripts, removes tracking parameters and a
   }
 });
 
-test('applies procedural rules and blocks popups that the lists name', async () => {
+test('applies procedural rules in every frame, out of reach of the page, and blocks popups that the lists name', async () => {
   const browser = await launch();
   try {
     const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
@@ -303,10 +307,22 @@ test('applies procedural rules and blocks popups that the lists name', async () 
         const found = document.getElementById(element);
         return found === null ? 'removed' : getComputedStyle(found).display;
       }, id);
+    // The page's own world finds and changes no element, which the rules do not notice.
     await expect.poll(() => display('sponsored')).toBe('none');
     await expect.poll(() => display('late')).toBe('none');
     expect(await display('news')).toBe('block');
     expect(await display('removed')).toBe('removed');
+    // The frames of the page get the rules of their own address, also a frame without scripts.
+    for (const name of ['plain', 'sandboxed']) {
+      const frame = page.frameLocator(`iframe[name="${name}"]`);
+      await expect(frame.locator('#sponsored')).toHaveCSS('display', 'none');
+      await expect(frame.locator('#news')).toHaveCSS('display', 'block');
+      await expect(frame.locator('#removed')).toHaveCount(0);
+    }
+    await expect(page.frameLocator('iframe[name="plain"]').locator('#late')).toHaveCSS(
+      'display',
+      'none',
+    );
 
     await address.fill(`${server.origin}/popup.html`);
     await address.press('Enter');
@@ -865,6 +881,19 @@ function displayOf(page: Page, id: string): Promise<string> {
     const found = document.getElementById(element);
     return found === null ? 'missing' : getComputedStyle(found).display;
   }, id);
+}
+
+/**
+ * Opens the page of the procedural rules and tells, once the element that it adds later is
+ * there, whether its rules hid its sponsored element and removed the one that they remove.
+ */
+async function proceduralRules(browser: Browser): Promise<{ hidden: boolean; removed: boolean }> {
+  const page = await go(browser, `${server.origin}/procedural.html`);
+  await expect.poll(() => displayOf(page, 'late').catch(() => 'missing')).not.toBe('missing');
+  return {
+    hidden: (await displayOf(page, 'sponsored')) === 'none',
+    removed: (await displayOf(page, 'removed')) === 'missing',
+  };
 }
 
 /** Clicks the shield button and returns the page of the overlay that opens. */

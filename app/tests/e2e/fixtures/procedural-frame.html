@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture procedural frame</title>
+  </head>
+  <body>
+    <div class="fixture-promo" id="sponsored">Sponsored in a frame</div>
+    <div class="fixture-promo" id="news">News in a frame</div>
+    <div class="fixture-remove" id="removed">Removed in a frame</div>
+    <script>
+      // An element that appears later is handled as well, where the frame runs scripts.
+      setTimeout(() => {
+        const late = document.createElement('div');
+        late.className = 'fixture-promo';
+        late.id = 'late';
+        late.textContent = 'Sponsored later in a frame';
+        document.body.append(late);
+      }, 300);
+    </script>
+  </body>
+</html>

@@ -60,7 +60,7 @@ describe('listenToFrames', () => {
     expect(request.returnValue).toBeUndefined();
     loaded({
       frame: (event) => {
-        event.returnValue = { styles: '.ad { display: none }', scripts: [], extended: [] };
+        event.returnValue = { styles: '.ad { display: none }', scripts: [], elements: false };
       },
       elements: (_event, payload) => Promise.resolve(JSON.stringify(payload)),
     });
@@ -68,7 +68,7 @@ describe('listenToFrames', () => {
       expect(request.returnValue).toEqual({
         styles: '.ad { display: none }',
         scripts: [],
-        extended: [],
+        elements: false,
       }),
     );
     expect(await report).toBe('{"classes":["ad"]}');

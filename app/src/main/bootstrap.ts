@@ -464,6 +464,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           activity: () => activity,
           webSessions,
           framePreload: layout.framePreload,
+          pageScripts: layout.pageScripts,
           readerPageOf: (contents) => reader?.pageOf(contents),
           urlPolicy: networkRules,
           logger,

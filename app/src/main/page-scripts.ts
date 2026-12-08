@@ -5,9 +5,10 @@ import { pageToolsWorld } from '../shared/isolated-worlds.ts';
 
 /**
  * The scripts that the browser runs in web pages, built into `out/preload/page-scripts`: that of
- * the reader view, and that of picture in picture.
+ * the reader view, that of picture in picture, and the evaluator of the content blocker's
+ * procedural filters, which the frame preload runs itself (ADR 0076).
  */
-export type PageScriptName = 'reader' | 'media';
+export type PageScriptName = 'reader' | 'media' | 'procedural';
 
 /** How a page script runs. */
 export interface PageScriptCall {
@@ -40,6 +41,15 @@ export function wrap(source: string, request: unknown): string {
     `(function(module,exports){${source}\n})(module,module.exports);` +
     `return module.exports.run(${JSON.stringify(request)});})()`
   );
+}
+
+/**
+ * Reads the source of a page script, as the build writes it.
+ * @param folder - The folder of the built page scripts.
+ * @param name - The script.
+ */
+export function readPageScript(folder: string, name: PageScriptName): Promise<string> {
+  return readFile(join(folder, `${name}.cjs`), 'utf8');
 }
 
 /** Thrown when a page script did not answer in time. */
@@ -137,7 +147,7 @@ export class PageScripts {
   private source(name: PageScriptName): Promise<string> {
     let source = this.sources.get(name);
     if (source === undefined) {
-      source = readFile(join(this.folder, `${name}.cjs`), 'utf8');
+      source = readPageScript(this.folder, name);
       this.sources.set(name, source);
       source.catch(() => this.sources.delete(name));
     }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. [ADR 0027](0027-blocker-with-the-default-lists-of-ublock-origin.md) supersedes the milestone, the delivery of the filter data until the feed exists, and the blocking of main frames.
+Accepted. [ADR 0027](0027-blocker-with-the-default-lists-of-ublock-origin.md) supersedes the milestone, the delivery of the filter data until the feed exists, and the blocking of main frames. [ADR 0076](0076-procedural-filters-through-a-page-script.md) keeps the evaluator of procedural filters out of the frame preload: the frames whose rules hold such filters get it as a page script, which runs in the isolated world of the scriptlets.
 
 ## Date
 

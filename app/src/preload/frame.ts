@@ -1,8 +1,3 @@
-import {
-  handlePseudoDirective,
-  querySelectorAll,
-  type AST,
-} from '@ghostery/adblocker-extended-selectors';
 import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { noAppRegionCss } from '../shared/app-region.ts';
 import { scriptletWorld } from '../shared/isolated-worlds.ts';
@@ -15,28 +10,25 @@ import { startOver, watchTabOut } from './tab-out.ts';
  * gives the page a `prompt()` that asks the browser, and then applies the content blocker's
  * rules for the frame's address: element hiding rules as a style sheet, and scriptlets in the
  * page's own world before the page's scripts run. Rules that depend on the page's elements
- * follow once the document exists and whenever new elements appear. On Linux and macOS, where
- * Electron shows nothing while a site waits for a security key, requests of security keys and
- * passkeys tell the browser that they start and end, and end when the browser cancels them
- * (`page-world.ts`); Windows shows its own dialog. A request for protected playback that fails
- * tells the browser once, which says why the site cannot play its video or music. In the top
- * frame, Tab past the end of the page, or Shift+Tab past its start, tells the browser, which
- * moves the focus on to the toolbar (`tab-out.ts`). It also tells the browser of the clicks that
- * activate the page, for its pop-up blocker. The script exposes nothing else to the page.
+ * follow once the document exists and whenever new elements appear. Procedural rules come
+ * with the page script that applies them, which runs in the isolated world of the scriptlets,
+ * out of the page's reach; a frame without such rules gets no script (ADR 0076). On Linux and
+ * macOS, where Electron shows nothing while a site waits for a security key, requests of
+ * security keys and passkeys tell the browser that they start and end, and end when the
+ * browser cancels them (`page-world.ts`); Windows shows its own dialog. A request for
+ * protected playback that fails tells the browser once, which says why the site cannot play
+ * its video or music. In the top frame, Tab past the end of the page, or Shift+Tab past its
+ * start, tells the browser, which moves the focus on to the toolbar (`tab-out.ts`). It also
+ * tells the browser of the clicks that activate the page, for its pop-up blocker. The script
+ * exposes nothing else to the page.
  */
-
-/** A procedural rule: the elements of its selector are hidden or changed by its directive. */
-interface ExtendedRule {
-  readonly ast: AST;
-  readonly attribute?: string;
-  readonly directive?: AST;
-}
 
 /** Rules that apply when a frame starts. */
 interface FrameRules {
   readonly styles: string;
   readonly scripts: readonly string[];
-  readonly extended: readonly ExtendedRule[];
+  /** The page script that applies the procedural rules, with them, if the frame has any. */
+  readonly procedural?: unknown;
   /** Whether rules for the page's elements may apply, so the frame should report them. */
   readonly elements: boolean;
   /** Whether the frame belongs to another site than its page and finds no cookies. */
@@ -50,8 +42,6 @@ const isFrameRules = (value: unknown): value is FrameRules =>
   typeof value.styles === 'string' &&
   'scripts' in value &&
   Array.isArray(value.scripts) &&
-  'extended' in value &&
-  Array.isArray(value.extended) &&
   'elements' in value &&
   typeof value.elements === 'boolean';
 
@@ -160,8 +150,10 @@ if (isFrameRules(rules)) {
       void webFrame.executeJavaScript(code);
     }
   }
-  if (rules.extended.length > 0) {
-    applyExtended(rules.extended);
+  // Procedural rules, such as `:has-text()`, find their elements in the world of the
+  // scriptlets, which the page's own scripts cannot reach.
+  if (typeof rules.procedural === 'string') {
+    void webFrame.executeJavaScriptInIsolatedWorld(scriptletWorld, [{ code: rules.procedural }]);
   }
   if (rules.elements) {
     reportElements();
@@ -195,56 +187,6 @@ try {
   }
 } catch {
   // Nothing to wrap where the page has no scripts.
-}
-
-/**
- * Applies procedural rules, such as `:has-text()`, once the document exists and again when
- * it changes, at most every 100 ms: elements of a hiding rule get the attribute that the
- * style sheet hides, and other rules run their directive, such as removing the element.
- * Each rule handles an element once, so its own changes do not start it again.
- * @param extended - The procedural rules of the frame's address.
- */
-function applyExtended(extended: readonly ExtendedRule[]): void {
-  const handled = extended.map(() => new WeakSet<Element>());
-  const run = (): void => {
-    extended.forEach((rule, index) => {
-      const seen = handled[index];
-      try {
-        for (const element of querySelectorAll(document.documentElement, rule.ast)) {
-          if (seen === undefined || seen.has(element)) continue;
-          seen.add(element);
-          if (rule.directive !== undefined) handlePseudoDirective(element, rule.directive);
-          else if (rule.attribute !== undefined) element.setAttribute(rule.attribute, '');
-        }
-      } catch {
-        // A rule that the evaluator cannot handle changes nothing.
-      }
-    });
-  };
-  let scheduled = false;
-  const schedule = (): void => {
-    if (scheduled) return;
-    scheduled = true;
-    setTimeout(() => {
-      scheduled = false;
-      run();
-    }, 100);
-  };
-  const start = (): void => {
-    run();
-    new MutationObserver(schedule).observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['class', 'id'],
-    });
-  };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else {
-    start();
-  }
 }
 
 /** Takes at most 1000 values out of a set; a report holds no more of each kind. */

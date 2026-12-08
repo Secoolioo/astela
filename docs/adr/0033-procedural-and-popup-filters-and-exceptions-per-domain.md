@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Completes [ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md) by the procedural rules that it left out.
+Accepted. Completes [ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md) by the procedural rules that it left out. [ADR 0076](0076-procedural-filters-through-a-page-script.md) replaces the bullet on size: the frame preload no longer bundles the evaluator, which a frame whose rules hold procedural rules gets as a page script and runs in the isolated world of the scriptlets; the rules work as before.
 
 ## Date
 

@@ -1,6 +1,7 @@
 import type { IpcMainEvent, IpcMainInvokeEvent, Session, WebContents } from 'electron';
 import * as v from 'valibot';
 import type { ContentBlocker } from '../platform/blocker/content-blocker.ts';
+import { wrap } from './page-scripts.ts';
 
 /** What a frame may report: bounded lists of short strings. */
 const FrameElements = v.strictObject({
@@ -8,6 +9,23 @@ const FrameElements = v.strictObject({
   ids: v.pipe(v.array(v.pipe(v.string(), v.maxLength(512))), v.maxLength(1000)),
   hrefs: v.pipe(v.array(v.pipe(v.string(), v.maxLength(512))), v.maxLength(1000)),
 });
+
+/** What a frame that starts gets for the rules of its address. */
+interface FrameAnswer {
+  /** The hiding rules, as a style sheet. */
+  readonly styles: string;
+  /** The scriptlets. */
+  readonly scripts: readonly string[];
+  /**
+   * The page script that applies the procedural rules, with them, which the frame runs in the
+   * world of the scriptlets; only a frame that has such rules gets it.
+   */
+  readonly procedural?: string;
+  /** Whether the frame should report its elements for the generic hiding rules. */
+  readonly elements: boolean;
+  /** Whether the frame belongs to another site than its page and finds no cookies. */
+  readonly blockCookies?: boolean;
+}
 
 /** The answers of the content blocker to the frames of web pages. */
 export interface BlockerFrames {
@@ -30,25 +48,33 @@ export interface BlockerFrames {
  * preload, which asks for its rules once, synchronously, so scriptlets run before the page's
  * own scripts, and later reports its elements. The answers depend only on the frame's own
  * address, which the browser process reads from the frame instead of trusting the message,
- * and frames of the browser's own pages get nothing. The channels themselves are there from
- * the start (`web-frames.ts`); these answers load with the code for the requests of web pages.
+ * and frames of the browser's own pages get nothing. A frame whose rules hold procedural rules
+ * also gets the page script that applies them, with the rules, to run in the world of the
+ * scriptlets; the frame preload itself carries no evaluator of them (ADR 0076). The channels
+ * themselves are there from the start (`web-frames.ts`); these answers load with the code for
+ * the requests of web pages.
  * @param blocker - The content blocker.
  * @param isWebSession - Tells whether a session holds web content.
  * @param blocksCookies - Whether an embedded frame of another site than its page gets no
  *   cookies, by the origins of the frame and the page.
  * @param isReaderView - Whether a page is a reader view: its document has no script and no
  *   element of the page, so no rule may touch it, and its frames get none.
+ * @param procedural - The source of the page script that applies procedural rules, read once
+ *   as this code loads, so that it is at hand for the answers, which no frame reads again. A
+ *   frame gets its other rules without it when it could not be read.
  */
 export function blockerFrames(
   blocker: ContentBlocker,
   isWebSession: (session: Session) => boolean,
   blocksCookies: (origin: string, topOrigin: string, session: Session) => Promise<boolean>,
   isReaderView: (contents: WebContents) => boolean,
+  procedural: Promise<string>,
 ): BlockerFrames {
+  const script = procedural.catch(() => undefined);
   return {
     frame(event) {
       if (isReaderView(event.sender)) {
-        event.returnValue = { styles: '', scripts: [], extended: [], elements: false };
+        event.returnValue = { styles: '', scripts: [], elements: false } satisfies FrameAnswer;
         return;
       }
       const frame = isWebSession(event.sender.session) ? event.senderFrame : null;
@@ -72,9 +98,16 @@ export function blockerFrames(
         loading === undefined
           ? Promise.resolve()
           : Promise.race([loading, new Promise((done) => (timer = setTimeout(done, 1000)))]);
-      void Promise.all([ready, cookies]).then(([, blockCookies]) => {
+      void Promise.all([ready, cookies]).then(async ([, blockCookies]) => {
         clearTimeout(timer);
-        event.returnValue = { ...blocker.frameRules(url, top), blockCookies };
+        const { extended, ...rules } = blocker.frameRules(url, top);
+        // Only a frame with procedural rules gets the script that applies them.
+        const source = extended.length > 0 ? await script : undefined;
+        event.returnValue = {
+          ...rules,
+          ...(source === undefined ? {} : { procedural: wrap(source, extended) }),
+          blockCookies,
+        } satisfies FrameAnswer;
       });
     },
     async elements(event, payload) {

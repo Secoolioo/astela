@@ -65,8 +65,7 @@ export default defineConfig({
     build: {
       // Sandboxed preloads cannot load other files, so each one bundles what it imports.
       isolatedEntries: true,
-      // The frame preload runs in every web frame and bundles the evaluator of procedural
-      // filters; minified, it parses faster.
+      // The frame preload runs in every web frame; minified, it parses faster.
       minify: true,
       outDir: 'out/preload',
       rollupOptions: {
@@ -78,6 +77,9 @@ export default defineConfig({
           // picture in picture also in frames of other sites, in their own world (ADR 0057).
           'page-scripts/reader': 'src/page-scripts/reader.ts',
           'page-scripts/media': 'src/page-scripts/media.ts',
+          // The evaluator of procedural filters, which the frame preload runs in the world of
+          // the scriptlets of a frame whose rules hold such filters (ADR 0076).
+          'page-scripts/procedural': 'src/page-scripts/procedural.ts',
         },
         output: { format: 'cjs', entryFileNames: '[name].cjs', comments },
       },

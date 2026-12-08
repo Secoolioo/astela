@@ -3,11 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <title>Fixture procedural</title>
+    <script>
+      // The page's own world finds, matches and changes no element: an evaluator of procedural
+      // rules that ran in this world would hide and remove nothing.
+      const none = document.createDocumentFragment().querySelectorAll('*');
+      Element.prototype.querySelectorAll = () => none;
+      Element.prototype.matches = () => false;
+      Element.prototype.setAttribute = () => undefined;
+      Element.prototype.remove = () => undefined;
+    </script>
   </head>
   <body>
     <div class="fixture-promo" id="sponsored">Sponsored</div>
     <div class="fixture-promo" id="news">News</div>
     <div class="fixture-remove" id="removed">Removed</div>
+    <iframe name="plain" src="procedural-frame.html" title="Frame"></iframe>
+    <iframe
+      name="sandboxed"
+      src="procedural-frame.html"
+      title="Frame without scripts"
+      sandbox
+    ></iframe>
     <script>
       // An element that appears later is handled as well.
       setTimeout(() => {

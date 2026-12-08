@@ -40,6 +40,7 @@ import { ThirdPartyCookies } from '../platform/electron/third-party-cookies.ts';
 import { blockerFrames, type BlockerFrames } from './blocker-frames.ts';
 import { expandFolder } from './download-folder.ts';
 import { watchPageQuestions } from './page-questions.ts';
+import { readPageScript } from './page-scripts.ts';
 import { popupBlocker } from './popup-blocker.ts';
 import { chosenToSave } from './save-as.ts';
 import { listenToFrames, type FrameReports } from './web-frames.ts';
@@ -112,6 +113,11 @@ export interface WebRequestOptions {
   readonly webSessions: Iterable<Session>;
   /** Path of the frame preload, which asks the content blocker for the rules of each frame. */
   readonly framePreload: string;
+  /**
+   * Folder of the scripts that the browser runs in web pages, of which the frames with
+   * procedural filters get the one that applies them.
+   */
+  readonly pageScripts: string;
   /**
    * The addresses that the policies of the organization block (`network-policies.ts`), which
    * the pipeline asks before its other steps; without it, nothing is blocked by policy.
@@ -250,12 +256,19 @@ export function webRequests(options: WebRequestOptions): WebRequests {
   const certificateLog = new CertificateLog(
     options.app.commandLine.hasSwitch('ignore-certificate-errors'),
   );
+  // The frames whose rules hold procedural filters get the page script that applies them. It is
+  // read once, as this code loads, so that their synchronous answers have it at hand.
+  const procedural = readPageScript(options.pageScripts, 'procedural');
+  procedural.catch((error: unknown) =>
+    options.logger.error('The script of the procedural filters did not load', error),
+  );
   const frames = blockerFrames(
     blocker,
     options.isWebSession,
     (origin, topOrigin, frameSession) =>
       thirdPartyCookies.blocksFrame(origin, topOrigin, frameSession),
     (contents) => options.readerPageOf(contents) !== undefined,
+    procedural,
   );
   // Sites that wait for a security key or a passkey ask in the window of their tab; the
   // questions load with the first request.
