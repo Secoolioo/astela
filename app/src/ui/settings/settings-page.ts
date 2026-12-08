@@ -58,6 +58,9 @@ import {
  */
 const sectionLine = 64;
 
+/** How long the name of a setting that a link named stays underlined, in milliseconds. */
+const markTime = 3000;
+
 /**
  * The settings page: every setting that has a place on it, grouped in sections. Changes
  * apply at once; values that a policy sets are shown but cannot be changed.
@@ -86,6 +89,7 @@ export class SettingsPage extends LitElement {
     query: { state: true },
     current: { state: true },
     changedOnly: { state: true },
+    marked: { state: true },
     message: { state: true },
   };
 
@@ -670,6 +674,10 @@ export class SettingsPage extends LitElement {
   declare current: string;
   /** Whether the page shows only the settings that differ from their defaults. */
   declare changedOnly: boolean;
+  /** The setting that a link named a moment ago, whose name is underlined as by the search. */
+  declare marked: string | undefined;
+  /** Ends the underline of the setting that a link named. */
+  private markTimer: ReturnType<typeof setTimeout> | undefined;
   /** The outcome of the last import, if it needs telling. */
   declare message: { readonly alert: boolean; readonly text: string } | undefined;
   bridge: PageBridge | undefined;
@@ -769,6 +777,7 @@ export class SettingsPage extends LitElement {
     removeEventListener('scroll', this.onScroll);
     removeEventListener('resize', this.onScroll);
     cancelAnimationFrame(this.scrollFrame);
+    clearTimeout(this.markTimer);
     this.client?.dispose();
   }
 
@@ -945,6 +954,7 @@ export class SettingsPage extends LitElement {
       const heading = root.querySelector<HTMLElement>(`h2[id="${CSS.escape(id)}"]`);
       const target = row ?? heading;
       if (target === null) return;
+      if (row !== null) this.mark(id);
       const page = document.scrollingElement ?? document.documentElement;
       const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
       const top = Math.round(
@@ -981,6 +991,18 @@ export class SettingsPage extends LitElement {
         this.markSection();
       }
     });
+  }
+
+  /**
+   * Underlines the name of a setting that a link named, as the search does, for a moment.
+   * @param id - The id of the setting's row.
+   */
+  private mark(id: string): void {
+    clearTimeout(this.markTimer);
+    this.marked = id;
+    this.markTimer = setTimeout(() => {
+      this.marked = undefined;
+    }, markTime);
   }
 
   /**
@@ -1319,7 +1341,10 @@ export class SettingsPage extends LitElement {
                   ? html`<div class="plain" role="group" aria-labelledby=${section.id}>
                       ${section.rows.map(
                         (row) =>
-                          html`<div data-row=${row.id} ?data-match=${exact.has(row.id)}>
+                          html`<div
+                            data-row=${row.id}
+                            ?data-match=${exact.has(row.id) || this.marked === row.id}
+                          >
                             ${row.render()}
                           </div>`,
                       )}
@@ -1330,7 +1355,7 @@ export class SettingsPage extends LitElement {
                           html`<div
                             class="slot"
                             data-row=${row.id}
-                            ?data-match=${exact.has(row.id)}
+                            ?data-match=${exact.has(row.id) || this.marked === row.id}
                           >
                             ${row.render()}${this.renderReset(row)}
                           </div>`,

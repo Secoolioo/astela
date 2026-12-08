@@ -277,12 +277,17 @@ test('finds settings by their words in English and German, and says when none ma
   await expect(page.getByRole('radiogroup', { name: 'Color mode' })).toBeVisible();
 });
 
-test('opens a setting from its link and marks the section of the page in the navigation', async () => {
+test('opens a setting from its link, underlines it for a moment and marks its section in the navigation', async () => {
   const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
   await address.fill('app://settings/#tabs.position');
   await address.press('Enter');
   const page = await waitForPage(browser, (url) => url.startsWith('app://settings'));
   await expect(page.getByRole('radio', { name: 'Top' })).toBeFocused();
+  // The setting that the link names is underlined for a moment, as by the search.
+  const name = page.locator('[data-row="tabs.position"] .label > :first-child');
+  await expect(name).toHaveCSS('text-decoration-style', 'wavy');
+  await expect(page.locator('[data-match]')).toHaveCount(1);
+  await expect(page.locator('[data-match]')).toHaveCount(0, { timeout: 10_000 });
   const sections = page.getByRole('navigation', { name: 'Sections' });
   await sections.getByRole('button', { name: 'Privacy' }).click();
   await expect(page.getByRole('heading', { name: 'Privacy' })).toBeInViewport();
@@ -297,6 +302,7 @@ test('opens a setting from its link and marks the section of the page in the nav
   await expect(
     page.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { name: 'Compact' }),
   ).toBeFocused();
+  await expect(page.locator('[data-match]')).toHaveAttribute('data-row', 'appearance.density');
 });
 
 test('glides to the section that the navigation shows, but not when the system asks for reduced motion', async () => {
