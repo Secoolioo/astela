@@ -25,10 +25,62 @@ describe('popupLists', () => {
     expect(lists.listed('https://example.com/')).toBeUndefined();
   });
 
-  it('lets the blocked list win when both name a site', () => {
+  it('lets the pattern with the scheme and the port win when both lists name a site', () => {
     expect(lists.listed('https://both.example/')).toBe('block');
     expect(lists.listed('https://both.example:8443/')).toBe('allow');
     expect(lists.listed('http://both.example/')).toBe('allow');
+  });
+
+  it('lets the most specific pattern decide where both lists name a site, as Chrome does', () => {
+    // A host alone decides before the hosts below another one.
+    const exception = popupLists(['[*.]example.com'], ['https://sso.example.com']);
+    expect(exception.listed('https://sso.example.com/sign-in')).toBe('allow');
+    expect(exception.listed('http://sso.example.com/')).toBe('block');
+    expect(exception.listed('https://www.example.com/')).toBe('block');
+    // A longer host decides before a shorter one, and every site, `*`, decides last.
+    const deeper = 'https://b.a.example.com/';
+    expect(popupLists(['[*.]example.com'], ['[*.]a.example.com']).listed(deeper)).toBe('allow');
+    expect(popupLists(['[*.]a.example.com'], ['[*.]example.com']).listed(deeper)).toBe('block');
+    expect(popupLists(['*'], ['news.example']).listed('https://news.example/')).toBe('allow');
+    expect(popupLists(['*'], ['news.example']).listed('https://other.example/')).toBe('block');
+    // The host counts before the port, and the port before the scheme.
+    const port = 'https://example.com:8443/';
+    expect(popupLists(['[*.]example.com:8443'], ['example.com']).listed(port)).toBe('allow');
+    expect(popupLists(['https://example.com:*'], ['example.com:8443']).listed(port)).toBe('allow');
+    expect(popupLists(['example.com'], ['https://example.com:*']).listed(port)).toBe('allow');
+  });
+
+  it('lets the blocked list win where both lists hold the same pattern', () => {
+    expect(popupLists(['example.com'], ['Example.COM']).listed('https://example.com/')).toBe(
+      'block',
+    );
+    expect(popupLists(['*://example.com:*'], ['example.com']).listed('http://example.com/')).toBe(
+      'block',
+    );
+    expect(
+      popupLists(['[*.]example.com'], ['[*.]example.com']).listed('https://a.example.com/'),
+    ).toBe('block');
+  });
+
+  it('names a host with a final dot as the host without it, as Chrome does', () => {
+    const dotted = popupLists(['[*.]ads.example.com'], ['news.example.']);
+    expect(dotted.listed('https://ads.example.com./')).toBe('block');
+    expect(dotted.listed('https://www.ads.example.com../page')).toBe('block');
+    expect(dotted.listed('https://news.example/')).toBe('allow');
+    expect(dotted.ignored).toEqual([]);
+  });
+
+  it('ignores and reports hosts with a * or a leading dot, which Chrome refuses as well', () => {
+    const wrong = popupLists(
+      ['*.example.com', 'https://*.example.com', '.example.com'],
+      ['ex*ample.org', 'example.org'],
+    );
+    expect(wrong.ignored).toEqual([
+      { policy: 'PopupsBlockedForUrls', positions: [1, 2, 3], reason: 'not a pattern' },
+      { policy: 'PopupsAllowedForUrls', positions: [1], reason: 'not a pattern' },
+    ]);
+    expect(wrong.listed('https://a.example.com/')).toBeUndefined();
+    expect(wrong.listed('https://example.org/')).toBe('allow');
   });
 
   it('ignores entries that are no patterns and decides nothing without lists', () => {
@@ -82,6 +134,33 @@ describe('parseSitePattern', () => {
     const texts = ['', 'a b.example', 'https://', 'example.com/path', '[*.]*', 'a.example:70000'];
     expect(texts.map((text) => parseSitePattern(text))).toEqual(texts.map(() => undefined));
   });
+
+  it('reads a host with a final dot as the host without it, and refuses a * or a leading dot', () => {
+    expect(parseSitePattern('[*.]Example.COM.')).toEqual({
+      scheme: undefined,
+      host: 'example.com',
+      below: true,
+      port: undefined,
+    });
+    const texts = [
+      '*.example.com',
+      'https://*.example.com:443',
+      '.example.com',
+      '[*.].example.com',
+    ];
+    expect(texts.map((text) => parseSitePattern(text))).toEqual(texts.map(() => undefined));
+  });
+});
+
+describe('siteOfAddress', () => {
+  it('reads the host of an address without its final dots, as Chrome compares it', () => {
+    expect(siteOfAddress('https://Ads.Example.com./page')).toEqual({
+      scheme: 'https',
+      host: 'ads.example.com',
+      port: '443',
+    });
+    expect(siteOfAddress('http://ads.example.com..:8080/')?.host).toBe('ads.example.com');
+  });
 });
 
 describe('patternNames', () => {
@@ -116,5 +195,29 @@ describe('popupState', () => {
   it('lets the lists of the organization beat the choice of a person and the default', () => {
     expect(popupState('block', 'allow', 'allow')).toEqual({ allowed: false, source: 'policy' });
     expect(popupState('allow', 'block', 'block')).toEqual({ allowed: true, source: 'policy' });
+  });
+
+  it('lets a default that a mandatory policy sets beat the choice of a person, as Chrome does', () => {
+    expect(popupState(undefined, 'allow', 'block', true)).toEqual({
+      allowed: false,
+      source: 'policy',
+    });
+    expect(popupState(undefined, 'block', 'allow', true)).toEqual({
+      allowed: true,
+      source: 'policy',
+    });
+    expect(popupState(undefined, undefined, 'block', true)).toEqual({
+      allowed: false,
+      source: 'policy',
+    });
+    // The lists still come first, and a default that is only recommended does not beat people.
+    expect(popupState('allow', undefined, 'block', true)).toEqual({
+      allowed: true,
+      source: 'policy',
+    });
+    expect(popupState(undefined, 'allow', 'block', false)).toEqual({
+      allowed: true,
+      source: 'site',
+    });
   });
 });

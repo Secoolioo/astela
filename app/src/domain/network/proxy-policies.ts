@@ -76,7 +76,8 @@ export const proxyPolicies: readonly PolicyDefinition<unknown>[] = [
 /**
  * The policies of the network: the proxy, the servers that may get the sign-in of the system,
  * the addresses that pages may not load (`url-filter.ts`), and the sites that may or may not
- * open pop-ups without a click (`popup-policy.ts`), which read the same filters.
+ * open pop-ups without a click (`popup-policy.ts`), which read Chrome's patterns of sites
+ * (`site-pattern.ts`) instead of those filters.
  */
 export const networkPolicies: readonly PolicyDefinition<unknown>[] = [
   ...proxyPolicies,

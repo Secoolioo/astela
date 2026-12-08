@@ -194,8 +194,9 @@ export interface WebRequests {
   permissionStore(session: Session): PermissionStore;
   /**
    * Whether the page of a web contents may open pop-ups without a click, and who decided: the
-   * lists of the policies, then the choice that a person made for its site in the store of its
-   * kind of window, then the default of all sites.
+   * lists of the policies, then the default of all sites where a mandatory policy sets it, then
+   * the choice that a person made for its site in the store of its kind of window, then the
+   * default of all sites.
    */
   popupStateOf(contents: WebContents): PopupState;
   /** Gives a session of web content that was made after this code the frame preload. */
@@ -560,10 +561,12 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     const sites = permissionStore(contents.session).sites();
     const person =
       origin !== undefined && Object.hasOwn(sites, origin) ? sites[origin]?.popups : undefined;
+    const fallback = settings.inspect(PopupsDefaultSetting);
     return popupState(
       origin === undefined ? undefined : options.popupSite?.(url),
       person,
-      settings.get(PopupsDefaultSetting),
+      fallback.value,
+      fallback.locked,
     );
   };
   // Pages open windows after a click, and those of the sites that people allowed also without

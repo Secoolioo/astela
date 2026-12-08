@@ -48,6 +48,24 @@ function savedSites(browser: Browser): Record<string, Record<string, string>> {
   }
 }
 
+/** The choice for all sites that the settings keep, if people made one. */
+function savedDefault(browser: Browser): unknown {
+  try {
+    const parsed = JSON.parse(readFileSync(join(browser.profile, 'data', 'settings.json'), 'utf8'));
+    return parsed.user?.['permissions.popups'];
+  } catch {
+    return undefined;
+  }
+}
+
+/** Opens the row of pop-ups on the settings page, and returns the page. */
+async function popupSettings(browser: Browser): Promise<Page> {
+  const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+  await address.fill('app://settings/#permissions.popups');
+  await address.press('Enter');
+  return waitForPage(browser, (url) => url.startsWith('app://settings'));
+}
+
 /** Opens site information with a click on the chip of the connection, and returns it. */
 async function siteInfo(browser: Browser): Promise<Locator> {
   await browser.shell.getByRole('button', { name: 'Page on this computer', exact: true }).click();
@@ -110,6 +128,55 @@ test.describe('with policies of the machine', () => {
         const popups = dialog.getByRole('switch', { name: 'Pop-ups' });
         await expect(popups).toBeChecked();
         await expect(popups).toBeDisabled();
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      policies.remove();
+    }
+  });
+
+  test('lets a mandatory default beat what people chose for a site, which they cannot change', async () => {
+    const policies = new MachinePolicies('e2e-popups-mandatory');
+    try {
+      policies.set({ DefaultPopupsSetting: 2 });
+      const browser = await launch([], {
+        settings: { 'permissions.sites': { [server.origin]: { popups: 'allow' } } },
+      });
+      try {
+        // The choice that the person made before the policy no longer counts.
+        await open(browser, popunder());
+        await expect(chip(browser)).toBeVisible({ timeout: 10_000 });
+        await expect(browser.shell.getByRole('tab')).toHaveCount(1);
+        await chip(browser).click();
+        const popover = (await overlayPage(browser)).getByRole('dialog', {
+          name: 'Pop-ups blocked on this page',
+        });
+        await expect(popover).toContainText('Your organization decides about pop-ups from');
+        await expect(popover.getByRole('button', { name: /^Always allow pop-ups/ })).toHaveCount(0);
+        await popover.press('Escape');
+        await expect.poll(() => overlayAttached(browser)).toBe(false);
+        const dialog = await siteInfo(browser);
+        const popups = dialog.getByRole('switch', { name: 'Pop-ups' });
+        await expect(popups).not.toBeChecked();
+        await expect(popups).toBeDisabled();
+        await dialog.press('Escape');
+        await expect.poll(() => overlayAttached(browser)).toBe(false);
+        // The settings keep the choice, and people can neither change nor remove it.
+        const settings = await popupSettings(browser);
+        const row = settings.getByRole('combobox', { name: `Pop-ups for ${server.origin}` });
+        await expect(row).toHaveValue('allow');
+        await expect(row).toBeDisabled();
+        await expect(
+          settings.getByRole('button', { name: `Remove Pop-ups for ${server.origin}` }),
+        ).toBeDisabled();
+        await expect(
+          settings
+            .locator('[data-row="permissions.popups"]')
+            .getByText('Managed by your organization'),
+        ).toHaveCount(2);
+        await expect(settings.getByRole('button', { name: 'Reset Pop-ups' })).toHaveCount(0);
+        expect(savedSites(browser)).toEqual({ [server.origin]: { popups: 'allow' } });
       } finally {
         await browser.close();
       }
@@ -196,6 +263,93 @@ test('lets people allow pop-ups on all sites in the settings, and a site that th
     await open(browser, popunder());
     await waitForPage(browser, (url) => url === `${server.origin}/opened.html?onload`);
     await expect(chip(browser)).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('resets the pop-ups in the settings and keeps the answers of the sites', async () => {
+  const browser = await launch([], {
+    settings: {
+      'permissions.popups': 'allow',
+      'permissions.sites': {
+        'https://meet.example': { camera: 'allow', popups: 'block' },
+        'https://news.example': { popups: 'allow' },
+      },
+    },
+  });
+  try {
+    const settings = await popupSettings(browser);
+    await settings.getByRole('button', { name: 'Reset Pop-ups' }).click();
+    await expect
+      .poll(() => savedSites(browser))
+      .toEqual({ 'https://meet.example': { camera: 'allow' } });
+    await expect.poll(() => savedDefault(browser)).toBeUndefined();
+    await expect(settings.getByRole('radio', { name: 'Block without a click' })).toBeChecked();
+    await expect(
+      settings.getByText('You have not allowed or blocked pop-ups for any site.'),
+    ).toBeVisible();
+    await expect(
+      settings.getByRole('combobox', { name: 'Camera for https://meet.example' }),
+    ).toHaveValue('allow');
+    // An answer of a site is no change of the pop-ups.
+    await expect(settings.getByRole('button', { name: 'Reset Pop-ups' })).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Show changed settings' }).click();
+    await expect(settings.getByRole('radiogroup', { name: 'Pop-ups' })).toBeHidden();
+    await expect(settings.getByRole('button', { name: 'Reset Site permissions' })).toBeVisible();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('resets the answers of the sites in the settings and keeps their pop-ups', async () => {
+  const browser = await launch([], {
+    settings: {
+      'permissions.sites': {
+        'https://meet.example': { camera: 'allow', popups: 'block' },
+        'https://news.example': { popups: 'allow' },
+      },
+    },
+  });
+  try {
+    const settings = await popupSettings(browser);
+    await settings.getByRole('button', { name: 'Reset Site permissions' }).click();
+    await expect
+      .poll(() => savedSites(browser))
+      .toEqual({
+        'https://meet.example': { popups: 'block' },
+        'https://news.example': { popups: 'allow' },
+      });
+    await expect(settings.getByText('No site has asked yet.')).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Reset Site permissions' })).toHaveCount(0);
+    await expect(
+      settings.getByRole('combobox', { name: 'Pop-ups for https://news.example' }),
+    ).toHaveValue('allow');
+    await settings.getByRole('button', { name: 'Reset Pop-ups' }).click();
+    await expect.poll(() => savedSites(browser)).toEqual({});
+  } finally {
+    await browser.close();
+  }
+});
+
+test('offers to reset in site information only what people decided for the site', async () => {
+  const browser = await launch([], { settings: { 'permissions.popups': 'allow' } });
+  try {
+    await open(browser, `${server.origin}/permissions.html`);
+    const dialog = await siteInfo(browser);
+    const popups = dialog.getByRole('switch', { name: 'Pop-ups' });
+    const reset = dialog.getByRole('button', { name: 'Reset permissions' });
+    // The row shows the choice for all sites, which is nothing of the site's own.
+    await expect(popups).toBeChecked();
+    await expect(reset).toHaveCount(0);
+    await popups.click();
+    await expect(popups).not.toBeChecked();
+    await expect.poll(() => savedSites(browser)).toEqual({ [server.origin]: { popups: 'block' } });
+    await reset.click();
+    // The site follows the choice for all sites again.
+    await expect(popups).toBeChecked();
+    await expect(reset).toHaveCount(0);
+    await expect.poll(() => savedSites(browser)).toEqual({});
   } finally {
     await browser.close();
   }

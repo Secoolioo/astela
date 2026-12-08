@@ -209,7 +209,8 @@ function connect(deps: SiteInfoDependencies): void {
     if (found === undefined || !found.content.page) return null;
     const store = deps.web.permissionStore(found.contents.session);
     if (store.managed()) return null;
-    // The lists of the organization decide about the pop-ups of the sites that they name.
+    // The organization decides about the pop-ups of the sites that its lists name, and of all
+    // sites where a mandatory policy sets the default.
     if (permission === 'popups' && deps.web.popupStateOf(found.contents).source === 'policy') {
       refresh(found.window, found.overlay, true);
       return null;
@@ -397,6 +398,8 @@ function contentOf(
       store === undefined || contents === undefined
         ? []
         : permissionRows(decisionsOf(store.sites(), state.origin), web.popupStateOf(contents)),
+    // A pop-ups row that only the default for all sites shows leaves nothing to reset.
+    decided: store !== undefined && decisionsOf(store.sites(), state.origin) !== undefined,
     managed: store?.managed() === true,
     changed: page && state.changed,
     cookies: page ? state.cookies : null,

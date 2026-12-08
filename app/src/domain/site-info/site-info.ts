@@ -90,8 +90,9 @@ export interface PermissionRow {
  * @param decisions - The decisions of the site, if it has any.
  * @param popups - Whether its pages may open pop-ups without a click, and who decided. With it,
  *   the pop-ups row shows what is true now and not only the choice of a person: it is there
- *   when a person decided, when the organization names the site, and when pop-ups are allowed
- *   for all sites; without it, the default of blocking them shows no row.
+ *   when a person decided, when the organization decides, by a list that names the site or by
+ *   a mandatory default for all sites, and when pop-ups are allowed for all sites; without it,
+ *   the default of blocking them shows no row.
  */
 export function permissionRows(
   decisions: SiteDecisions | undefined,

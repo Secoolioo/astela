@@ -121,13 +121,13 @@ For a proxy script, `{ "ProxyMode": "pac_script", "ProxyPacUrl": "https://wpad.e
 
 ### Pop-ups
 
-`DefaultPopupsSetting` chooses for all sites, with Chrome's numbers: `1` allows pop-ups without a click, `2` blocks them, as the browser does without the policy. `PopupsAllowedForUrls` and `PopupsBlockedForUrls` list sites in the same filter format as `URLBlocklist`. A window that a click opens is never blocked. A site in `PopupsBlockedForUrls` is blocked also with `DefaultPopupsSetting` of `1`, and one in `PopupsAllowedForUrls` opens windows without a click; the blocked list wins where both name an address. The lists beat what people decided for a site, and the settings, the popover of the pop-up blocker and site information show such a site as managed. As mandatory, `DefaultPopupsSetting` locks the choice for all sites in the settings.
+`DefaultPopupsSetting` chooses for all sites, with Chrome's numbers: `1` allows pop-ups without a click, `2` blocks them, as the browser does without the policy. As a mandatory policy, it also beats what people chose for single sites, as in Chrome, and people can change neither; as a recommended policy, it is only the choice that people start from. `PopupsAllowedForUrls` and `PopupsBlockedForUrls` list sites in Chrome's patterns of sites, not in the filter format of `URLBlocklist`: `example.com` is that host alone, `[*.]example.com` adds the hosts below it, a scheme and a port are optional, and a pattern has no path; see the [policy reference](policies.md#popupsallowedforurls). A window that a click opens is never blocked. A site in `PopupsBlockedForUrls` is blocked also with `DefaultPopupsSetting` of `1`, and one in `PopupsAllowedForUrls` opens windows without a click. Where both lists name a site, the more specific pattern decides, as in Chrome, so `https://sso.example.com` in `PopupsAllowedForUrls` is an exception to `[*.]example.com` in `PopupsBlockedForUrls`; for the same pattern in both lists, the blocked list wins. The lists beat what people chose for a site, and the popover of the pop-up blocker and site information show such a site as managed. The settings list the choices of people as they made them, also for a site that a list names, where the list decides.
 
 ```json
 {
   "DefaultPopupsSetting": 2,
-  "PopupsAllowedForUrls": ["intranet.example.com"],
-  "PopupsBlockedForUrls": ["ads.example.com"]
+  "PopupsAllowedForUrls": ["[*.]intranet.example.com"],
+  "PopupsBlockedForUrls": ["[*.]ads.example.com"]
 }
 ```
 

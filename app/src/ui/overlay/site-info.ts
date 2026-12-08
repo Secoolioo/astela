@@ -398,7 +398,9 @@ export class SiteInfoPopover extends LitElement {
           : nothing
       }
       ${
-        content.permissions.some((row) => row.locked !== true) && !content.managed
+        content.decided &&
+        content.permissions.some((row) => row.locked !== true) &&
+        !content.managed
           ? html`<button
               type="button"
               @click=${() => this.invoke('overlay.resetSitePermissions', { id })}

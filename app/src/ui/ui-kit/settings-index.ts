@@ -445,7 +445,6 @@ export const settingsIndex: readonly SettingsSection[] = [
       },
       {
         id: 'permissions.popups',
-        settings: ['permissions.popups', 'permissions.sites'],
         keys: [
           'settings.popups',
           'settings.popupsNote',

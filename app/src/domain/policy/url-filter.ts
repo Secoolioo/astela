@@ -323,8 +323,13 @@ function driveForm(path: string): string {
   return path.replace(/^\/([a-z])[:|]/i, (_match, drive: string) => `/${drive.toUpperCase()}:`);
 }
 
-/** A host in the form that addresses have, without a final dot, or `undefined` for none. */
-function canonicalHost(host: string, hostForm: HostForm): string | undefined {
+/**
+ * A host in the form that addresses have, without a final dot, or `undefined` when it is no
+ * host, such as one with a `*`, a leading dot or another character that hosts do not have.
+ * @param host - The host of a filter or a pattern, or an IPv6 address in brackets.
+ * @param hostForm - Turns a host name into the form of the hosts of addresses.
+ */
+export function canonicalHost(host: string, hostForm: HostForm): string | undefined {
   if (host.startsWith('[')) return /^\[[0-9a-f:.]+\]$/i.test(host) ? host.toLowerCase() : undefined;
   const ascii = hostForm(host).replace(/\.$/, '');
   return /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/.test(ascii) ? ascii : undefined;

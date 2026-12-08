@@ -457,7 +457,7 @@ Whether pages may open pop-ups without a click on all sites: `1` allows them, `2
 - Restart needed: no
 - Setting: `permissions.popups`
 
-A pop-up that a click opens is never blocked. A site that `PopupsAllowedForUrls` or `PopupsBlockedForUrls` names follows those lists, and a choice that a person made for a single site still counts for sites that no list names. As a mandatory policy it also locks the choice for all sites in the settings.
+A pop-up that a click opens is never blocked. A site that `PopupsAllowedForUrls` or `PopupsBlockedForUrls` names follows those lists. As a mandatory policy, it also beats the choices that people made for single sites, as in Chrome: the settings, the pop-up blocker and site information show it as managed, and people can change neither the choice for all sites nor those for single sites. As a recommended policy, it is the choice that people start from, and their choices for single sites count.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -822,7 +822,7 @@ The sites whose pages may open pop-ups without a click, in Chrome's patterns of 
 - Restart needed: no
 - Setting: none
 
-The list wins over a choice of a person and over `DefaultPopupsSetting`. The pop-up blocker and site information show such a site as managed, and people cannot change it. When `PopupsBlockedForUrls` names the same site, the blocked list wins. A scheme without a port means its default port; a path is not part of a pattern. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.
+The list wins over a choice of a person and over `DefaultPopupsSetting`. The pop-up blocker and site information show such a site as managed, and people cannot change it; the settings still list the choice that a person made for it. Where `PopupsBlockedForUrls` names the site as well, the more specific pattern decides, as in Chrome: a host alone before one with `[*.]` and a longer host before a shorter one, then a pattern with a port, then one with a scheme. So `https://sso.example.com` here is an exception to `[*.]example.com` there; for the same pattern in both lists, the blocked list wins. A scheme without a port means its default port; a path is not part of a pattern, and a final dot of a host does not count. Entries that are no patterns, such as `*.example.com`, are ignored and logged. A change applies to the next pop-up.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 
@@ -859,7 +859,7 @@ The sites whose pages may open pop-ups only after a click, in Chrome's patterns 
 - Restart needed: no
 - Setting: none
 
-The list wins over a choice of a person. The pop-up blocker and site information show such a site as managed, and people cannot allow it. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.
+The list wins over a choice of a person and over `DefaultPopupsSetting`. The pop-up blocker and site information show such a site as managed, and people cannot allow it; the settings still list the choice that a person made for it. Where `PopupsAllowedForUrls` names the site as well, the more specific pattern decides, as described there. Entries that are no patterns, such as `*.example.com`, are ignored and logged. A change applies to the next pop-up.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 

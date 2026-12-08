@@ -141,7 +141,7 @@ function connect(options: PopupBlockerOptions): void {
   router.handle(AllowPopups, (_request, { sender }) => {
     const shown = popoverOfSender(sender);
     const contents = shown?.window.activeTabContents;
-    // A site that the organization names is not for people to change.
+    // A site that the organization decides about is not for people to change.
     if (shown === undefined || contents === undefined || options.managed(contents)) return null;
     options.allow(contents);
     refresh(shown.window, shown.overlay);

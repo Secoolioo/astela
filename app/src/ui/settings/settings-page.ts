@@ -748,16 +748,23 @@ export class SettingsPage extends LitElement {
     return row.changed?.() ?? this.changedOf(row).length > 0;
   }
 
-  /** The button that sets the changed settings of a row back to their defaults. */
+  /**
+   * The button that sets the changed settings of a row back to their defaults, or that resets
+   * a row in its own way while it differs from its defaults.
+   */
   private renderReset(row: PageRow): TemplateResult | typeof nothing {
     const title = row.keys[0];
     const keys = row.changed === undefined ? this.changedOf(row) : [];
-    if (keys.length === 0 || title === undefined) return nothing;
+    const own = row.reset !== undefined && row.changed?.() === true;
+    if ((keys.length === 0 && !own) || title === undefined) return nothing;
     return html`<button
       type="button"
       class="reset"
       aria-label=${this.t('settings.resetOne', { setting: this.t(title) })}
-      @click=${() => void this.bridge?.invoke('settings.reset', { keys })}
+      @click=${() => {
+        if (own) row.reset?.();
+        else void this.bridge?.invoke('settings.reset', { keys });
+      }}
     >
       ${this.t('settings.resetShort')}
     </button>`;
@@ -1028,8 +1035,19 @@ export class SettingsPage extends LitElement {
     }),
     'network.secureDns': (page) => ({ render: () => page.renderSecureDns() }),
     'clear-data': (page) => ({ render: () => page.renderClearData() }),
-    'permissions.popups': (page) => ({ render: () => page.renderPopups() }),
-    'permissions.sites': (page) => ({ render: () => page.renderSitePermissions() }),
+    // Both rows show decisions of sites from one setting, so each resets only its own part.
+    'permissions.popups': (page) => ({
+      render: () => page.renderPopups(),
+      changed: () => page.popupsChanged(),
+      reset: () => page.resetPopups(),
+    }),
+    'permissions.sites': (page) => ({
+      render: () => page.renderSitePermissions(),
+      changed: () =>
+        page.client?.get('permissions.sites')?.locked === false &&
+        page.hasDecisions(shownPermissions),
+      reset: () => page.forgetDecisions(shownPermissions),
+    }),
     'commandPalette.enabled': (page) => ({
       render: () =>
         page.renderToggle(
@@ -1414,13 +1432,15 @@ export class SettingsPage extends LitElement {
   /**
    * Whether pages may open pop-ups without a click, and the sites that people allowed or
    * blocked in the address bar or in site information, each with a way to change and to remove
-   * its decision. A site that the organization names is not listed: its decision comes first.
+   * its decision. These are the choices of people: for a site that a list of the organization
+   * names, the list decides, which the popover of the pop-up blocker and site information show.
    */
   private renderPopups(): TemplateResult {
     const t = this.t;
     const stored = this.client?.get('permissions.sites');
+    const choice = this.client?.get('permissions.popups');
     const sites = decisionsOf(stored?.value);
-    const disabled = stored?.locked !== false;
+    const disabled = this.popupSitesFixed();
     const origins = Object.keys(sites)
       .filter((origin) => sites[origin]?.popups !== undefined)
       .toSorted();
@@ -1429,7 +1449,7 @@ export class SettingsPage extends LitElement {
       <div class="row stack">
         <span class="label">
           <span id="popup-sites">${t('settings.popupsSites')}</span>
-          ${this.isManaged(stored) ? this.managedNote(stored) : nothing}
+          ${this.managedNote(stored, choice?.locked === true ? choice : undefined)}
         </span>
         ${
           origins.length === 0
@@ -1473,6 +1493,45 @@ export class SettingsPage extends LitElement {
               </ul>`
         }
       </div>`;
+  }
+
+  /**
+   * Whether the choices for single sites of the row of pop-ups are fixed: while a policy sets the
+   * decisions of sites, or the default for all sites, which then beats them, as in Chrome.
+   */
+  private popupSitesFixed(): boolean {
+    return (
+      this.client?.get('permissions.sites')?.locked !== false ||
+      this.client?.get('permissions.popups')?.locked !== false
+    );
+  }
+
+  /** Whether the row of pop-ups differs from its defaults where people may change it. */
+  private popupsChanged(): boolean {
+    return (
+      this.client?.get('permissions.popups')?.changed === true ||
+      (!this.popupSitesFixed() && this.hasDecisions(['popups']))
+    );
+  }
+
+  /** Sets the choice for all sites back, and forgets the choices for single sites. */
+  private resetPopups(): void {
+    if (this.client?.get('permissions.popups')?.changed === true) {
+      void this.bridge?.invoke('settings.reset', { keys: ['permissions.popups'] });
+    }
+    if (!this.popupSitesFixed() && this.hasDecisions(['popups'])) this.forgetDecisions(['popups']);
+  }
+
+  /** Whether a site has a decision about one of some permissions. */
+  private hasDecisions(names: readonly PermissionName[]): boolean {
+    const sites = decisionsOf(this.client?.get('permissions.sites')?.value);
+    return Object.values(sites).some((site) => names.some((name) => site[name] !== undefined));
+  }
+
+  /** Forgets the decisions of every site about some permissions, and keeps the others. */
+  private forgetDecisions(names: readonly PermissionName[]): void {
+    const sites = decisionsOf(this.client?.get('permissions.sites')?.value);
+    void this.client?.set('permissions.sites', withoutPermissions(sites, names));
   }
 
   /** What sites may use, by site, with a way to change and to remove each decision. */
@@ -3253,6 +3312,11 @@ interface RowView {
   readonly render: () => TemplateResult;
   /** Whether the row differs from its defaults, for a row that resets in its own way. */
   readonly changed?: () => boolean;
+  /**
+   * Sets the row back to its defaults, for a row that shares a setting with another row and
+   * resets only its part of it; the page offers it while `changed` says so.
+   */
+  readonly reset?: () => void;
 }
 
 /** A row of the settings index with its view. */
@@ -3314,6 +3378,23 @@ function withoutDecision(sites: Decisions, origin: string, name: PermissionName)
   const { [name]: _removed, ...rest } = sites[origin] ?? {};
   const { [origin]: _site, ...others } = sites;
   return Object.keys(rest).length === 0 ? others : { ...others, [origin]: rest };
+}
+
+/**
+ * The decisions of every site without those about some permissions; a site without decisions
+ * leaves the list.
+ */
+function withoutPermissions(sites: Decisions, names: readonly PermissionName[]): Decisions {
+  const next: Record<string, Partial<Record<PermissionName, 'allow' | 'block'>>> = {};
+  for (const [origin, decisions] of Object.entries(sites)) {
+    const kept: Partial<Record<PermissionName, 'allow' | 'block'>> = {};
+    for (const name of permissionNames) {
+      const decision = decisions[name];
+      if (decision !== undefined && !names.includes(name)) kept[name] = decision;
+    }
+    if (Object.keys(kept).length > 0) next[origin] = kept;
+  }
+  return next;
 }
 
 /** A web address that someone typed, with `https://` added when it has no scheme. */

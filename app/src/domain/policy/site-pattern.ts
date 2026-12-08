@@ -1,4 +1,4 @@
-import type { HostForm } from './url-filter.ts';
+import { canonicalHost, type HostForm } from './url-filter.ts';
 
 // Chrome's policies whose names end in `ForUrls`, such as `PopupsAllowedForUrls`, name sites by
 // the patterns of its content settings, not by the filters of `URLBlocklist` (`url-filter.ts`):
@@ -12,7 +12,10 @@ import type { HostForm } from './url-filter.ts';
 export interface SitePattern {
   /** The scheme in lower case, or `undefined` for any. */
   readonly scheme: string | undefined;
-  /** The host as addresses write it, in lower case and Punycode, or `undefined` for any. */
+  /**
+   * The host as addresses write it, in lower case and Punycode and without a final dot, or
+   * `undefined` for any.
+   */
   readonly host: string | undefined;
   /** Whether the hosts below the host count too, written `[*.]`. */
   readonly below: boolean;
@@ -20,7 +23,10 @@ export interface SitePattern {
   readonly port: string | undefined;
 }
 
-/** The site of an address: its scheme, its host and its port, also when it is the default. */
+/**
+ * The site of an address: its scheme, its host without the dots at its end, and its port, also
+ * when it is the default.
+ */
 export interface SiteOfAddress {
   readonly scheme: string;
   readonly host: string;
@@ -53,8 +59,9 @@ export function parseSitePattern(
   const scheme = written === undefined || written === '*' ? undefined : written.toLowerCase();
   let host: string | undefined;
   if (name !== '*') {
-    host = name.startsWith('[') ? name.toLowerCase() : hostForm(name);
-    if (host === '') return undefined;
+    // As in Chrome, a host loses its final dot, and one with a `*` or a leading dot is none.
+    host = canonicalHost(name, hostForm);
+    if (host === undefined) return undefined;
   } else if (below !== undefined) return undefined;
   if (port !== undefined && port !== '*' && Number(port) > 65535) return undefined;
   const defaultPort = scheme === undefined ? undefined : defaultPorts[scheme];
@@ -77,7 +84,8 @@ export function siteOfAddress(url: string): SiteOfAddress | undefined {
   const scheme = written.toLowerCase();
   return {
     scheme,
-    host: host.toLowerCase(),
+    // Chrome compares the host without its final dots, which name the same host.
+    host: host.toLowerCase().replace(/\.+$/, ''),
     port: port === '' ? defaultPorts[scheme] : String(Number(port)),
   };
 }
@@ -95,4 +103,27 @@ export function patternNames(pattern: SitePattern, site: SiteOfAddress): boolean
       site.host === pattern.host ||
       (pattern.below && site.host.endsWith(`.${pattern.host}`)))
   );
+}
+
+/**
+ * Whether a pattern decides before another one for a site that both name, as Chrome orders the
+ * patterns of its content settings: by the host first, where a host alone comes before hosts
+ * below one, a longer host before a shorter one and any host last, then by the port and then
+ * by the scheme, where a named one comes before any. Of two same patterns, neither comes first.
+ * @param pattern - The pattern.
+ * @param other - The other pattern.
+ */
+export function patternPrecedes(pattern: SitePattern, other: SitePattern): boolean {
+  const hosts = hostRank(pattern) - hostRank(other);
+  if (hosts !== 0) return hosts > 0;
+  if ((pattern.port === undefined) !== (other.port === undefined)) {
+    return pattern.port !== undefined;
+  }
+  return pattern.scheme !== undefined && other.scheme === undefined;
+}
+
+/** How early the host of a pattern decides: a host alone first, any host last. */
+function hostRank(pattern: SitePattern): number {
+  if (pattern.host === undefined) return -1;
+  return pattern.below ? pattern.host.length : Number.MAX_SAFE_INTEGER;
 }

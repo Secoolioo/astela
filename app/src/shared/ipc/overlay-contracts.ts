@@ -461,7 +461,7 @@ const SiteInfoId = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 /**
  * A permission of a site that it asked for and that was decided, or whether its pages may open
  * pop-ups without a click, and whether it is allowed; `locked` for the pop-ups of a site that
- * the organization names, which people cannot change.
+ * the organization decides about, which people cannot change.
  */
 const SitePermissionRow = v.strictObject({
   name: v.picklist(['camera', 'microphone', 'location', 'notifications', 'clipboard', 'popups']),
@@ -476,8 +476,9 @@ const SitePermissionRow = v.strictObject({
  * trusted and Chromium's name for the error, such as `ERR_CERT_DATE_INVALID`; the certificate,
  * `null` when the browser did not see it; whether the tab shows a loaded web page, which has
  * permissions, cookies and the content blocker, unlike a warning; whether it is a private
- * window; the permissions that were decided for the page's origin, whether a policy manages
- * them, and whether one changed since the popover opened, which a reload of the page applies;
+ * window; the permissions that were decided for the page's origin, whether people decided
+ * anything for it, which Reset forgets, whether a policy manages them, and whether one changed
+ * since the popover opened, which a reload of the page applies;
  * how many cookies the site has, `null` until they are counted; the site whose cookies count,
  * such as `example.com` for `www.example.com`; whether its cookies and data were just deleted;
  * and the content blocker on the page, `null` where it does not work.
@@ -494,6 +495,7 @@ const SiteInformation = v.strictObject({
   page: v.boolean(),
   private: v.boolean(),
   permissions: v.pipe(v.array(SitePermissionRow), v.maxLength(6)),
+  decided: v.boolean(),
   managed: v.boolean(),
   changed: v.boolean(),
   cookies: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
