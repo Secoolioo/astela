@@ -10,7 +10,9 @@ import { guardCredentials, watchKeySystems, type SecurityKeyReport } from './pag
 import { startOver, watchTabOut } from './tab-out.ts';
 
 /**
- * Runs in every frame of web pages, top frames and iframes alike. It first keeps the frame
+ * Runs in the frames of web pages, top frames and iframes alike, apart from the documents that
+ * Electron gives no preload: an iframe that keeps its first, empty document, which a script can
+ * fill, and the first, empty document of a page that a script opened. It first keeps the frame
  * from marking parts of the window that move it, whether the content blocker is on or not,
  * gives the page a `prompt()` that asks the browser, and then applies the content blocker's
  * rules for the frame's address: element hiding rules as a style sheet, and scriptlets in the

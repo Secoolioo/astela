@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. [ADR 0027](0027-blocker-with-the-default-lists-of-ublock-origin.md) supersedes the milestone, the delivery of the filter data until the feed exists, and the blocking of main frames.
+Accepted. [ADR 0027](0027-blocker-with-the-default-lists-of-ublock-origin.md) supersedes the milestone, the delivery of the filter data until the feed exists, and the blocking of main frames. The frame preload does not run in every web frame: Electron runs no preload in some documents, such as an iframe that keeps its initial `about:blank` document, which a script of the page can fill, and the first, empty document of a page that a script opened, so the cosmetic filters do not reach those documents ([ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md), [IPC](../architecture/ipc.md#the-frame-preload)).
 
 ## Date
 

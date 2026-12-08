@@ -8,8 +8,6 @@ If the certificate of a site is not trusted, for example because it was issued f
 
 If your organization blocks a site, the tab says **This site is blocked** and names the site, with the error `ERR_BLOCKED_BY_ADMINISTRATOR`, and the site never hears of the visit; **Go back** returns to the page before. A frame of a blocked site in another page does not load. Organizations set this with the policies `URLBlocklist` and `URLAllowlist` of the [policy reference](../admin/policies.md#urlblocklist); the browser's own pages, such as the settings, are never blocked.
 
-If your organization blocks a site, the tab says **This site is blocked** and names the site, with the error `ERR_BLOCKED_BY_ADMINISTRATOR`, and the site never hears of the visit; **Go back** returns to the page before. A frame of a blocked site in another page does not load. Organizations set this with the policies `URLBlocklist` and `URLAllowlist` of the [policy reference](../admin/policies.md#urlblocklist); the browser's own pages, such as the settings, are never blocked.
-
 If the process that showed a page stops, for example because it ran out of memory, the tab says that the page crashed. **Reload** shows the page again. Other tabs keep their pages.
 
 With the keyboard, Tab goes round the toolbar and the buttons of the message. From 0.1.0-beta.7, `F6` and `Shift+F6` on Windows and Linux go from the toolbar to the first button of the message and from there back to the address bar, as they go between the toolbar and a page; see [Keyboard shortcuts](keyboard-shortcuts.md#the-toolbar-the-tabs-and-the-page).

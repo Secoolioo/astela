@@ -24,7 +24,7 @@ The content blocker keeps popups that its filter lists name from opening; see [C
 
 From 0.1.0-beta.7, a page opens a new tab, window or popup only right after you clicked, pressed a key or tapped in it: within five seconds, and one for each click or key. A page that opens windows by itself, such as when it loads or from a timer, or that opens a second window for the same click, gets nothing, as in other browsers. The same goes for the page that a click of yours led to in the same tab, and for the keys of shortcuts, such as `Ctrl` or `Alt` before `Ctrl+T` or `Alt+Tab`. This also holds while the content blocker is off.
 
-A click of a screen reader or of voice control counts as yours, also in embedded frames. In the embedded frames of a page that a page opened, such as a sign-in popup that embeds another site, it does not; there, open the site's windows from the chip, or always allow the site.
+A click of a screen reader or of voice control counts as yours, also in embedded frames. In a frame or a popup whose content the page wrote itself, instead of loading an address, it does not; there, open the site's windows from the chip, or always allow the site.
 
 When a page was blocked, the address bar shows **Pop-up blocked**, or how many were blocked. Click it to see the addresses the page tried to open:
 
