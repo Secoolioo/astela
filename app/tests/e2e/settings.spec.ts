@@ -323,11 +323,20 @@ test('glides to the section that the navigation shows, but not when the system a
       }
       return { tops, marks: [...marks], name: button.textContent.trim() };
     });
+  // Chromium scrolls at once where the system turns the animation of scrolling off, as on some
+  // Windows machines, which then answer a smooth scroll at once; the page follows the system.
+  const systemGlides = await page.evaluate(() => {
+    scrollTo({ top: 0, behavior: 'instant' });
+    scrollTo({ top: 200, behavior: 'smooth' });
+    const glides = document.documentElement.scrollTop === 0;
+    scrollTo({ top: 0, behavior: 'instant' });
+    return glides;
+  });
   const smooth = await glide();
   const end = smooth.tops.at(-1) ?? 0;
   // The page passes the places on its way, and only the chosen section is marked.
   expect(end).toBeGreaterThan(0);
-  expect(smooth.tops.some((top) => top > 0 && top < end)).toBe(true);
+  expect(smooth.tops.some((top) => top > 0 && top < end)).toBe(systemGlides);
   expect(smooth.marks).toEqual([smooth.name]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   try {
