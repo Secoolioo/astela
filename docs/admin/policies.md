@@ -8,7 +8,7 @@ A policy that is not on this page is unknown to this version. The browser ignore
 - **Sensitive:** a sensitive policy applies only from machine-wide mandatory sources: `HKLM` on Windows, a profile for the whole computer on macOS, and the files in `/etc/astela/policies/managed/` on Linux.
 - **Restart needed:** the policy takes effect when the browser starts again.
 - **Windows:** booleans are `REG_DWORD` values `1` or `0`, numbers `REG_DWORD`, and texts `REG_SZ`. A list is a key named after the policy, with the entries as `REG_SZ` values named `1`, `2` and so on. Recommended values go below the key `Recommended`. The `reg add` lines are for a command prompt of an administrator; in a batch file, write every `%` twice.
-- **Linux and macOS:** booleans are `true` or `false`, in JSON as in a property list; the numbers `1` and `0` are not valid there, as in Chrome.
+- **Linux and macOS:** booleans are `true` or `false`, in JSON as in a property list; the numbers `1` and `0` are not valid there, as in Chrome. This changed in 0.1.0-beta.8: up to 0.1.0-beta.7, the browser took `1` and `0` as `true` and `false`, and now it ignores them, so the default applies. Write `true` and `false` instead.
 
 | Policy                                                                    | Setting                          | Levels                   | Sensitive |
 | ------------------------------------------------------------------------- | -------------------------------- | ------------------------ | --------- |

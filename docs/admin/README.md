@@ -38,6 +38,8 @@ On Linux, each file holds one JSON object with policies as its keys, such as `{ 
 
 On Windows, Group Policy and Intune write the registry keys; `reg add` does the same by hand, as the examples of the [policy reference](policies.md) show. The ADMX templates are not available yet.
 
+From 0.1.0-beta.8, a boolean in a policy file of Linux or in a configuration profile of macOS must be `true` or `false` (`<true/>` or `<false/>` in a profile), as in Chrome. Up to 0.1.0-beta.7, the browser also took the numbers `1` and `0` there; now it ignores them as values that are not valid, and the default applies, so a file with `{ "ImportEnabled": 0 }` no longer turns off the import. Change such values to `true` and `false` before the update, and check on the [diagnostics page](#checking-that-policies-apply) that none of them is ignored. In the Windows registry, booleans stay `REG_DWORD` values `1` or `0`.
+
 ### Which value wins
 
 - A **mandatory** value sets a setting and locks it: people cannot change it on the settings page, and the settings page says **Managed by your organization**.
