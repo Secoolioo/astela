@@ -1119,6 +1119,17 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     SearchUrlTemplate.key,
     SearchEnginesSetting.key,
   ]);
+  // Another background, or a reset, takes the copy of an image that is no longer needed.
+  const newTabImage = (): string | undefined => {
+    const background = settings.get(NewTabBackgroundSetting);
+    return background.kind === 'image' ? background.file : undefined;
+  };
+  settings.onDidChange(({ keys }) => {
+    if (!keys.includes(NewTabBackgroundSetting.key)) return;
+    void import('./profile-modes.ts').then(({ pruneNewTabImages }) =>
+      pruneNewTabImages(newTabFolder, newTabImage()),
+    );
+  });
   settings.onDidChange(({ keys }) => {
     if (!keys.some((key) => newTabKeys.has(key))) return;
     for (const contents of webContents.getAllWebContents()) {
@@ -1349,6 +1360,16 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     }
     certificateOverride = override;
   });
+  // Developer tools that are open close once a policy turns them off, as in Chrome. As with
+  // their key, they close after the event that read the policies.
+  policies.onDidChange(() => {
+    if (developerTools()) return;
+    setTimeout(() => {
+      for (const contents of webContents.getAllWebContents()) {
+        if (!contents.isDestroyed() && contents.isDevToolsOpened()) contents.closeDevTools();
+      }
+    }, 0);
+  });
 
   // Everything that is not needed for the first window loads after its shell, such as the
   // updates and what puts tabs to sleep that were not used for a while.
@@ -1359,9 +1380,16 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
         updates = startUpdates({ policies, clock, logger, userData, boot });
       })
       .catch((error: unknown) => logger.error('The update service failed to start', error));
-    // What an older version left in the profile for others to read becomes the user's alone.
-    void import('./profile-modes.ts').then(({ keepOlderFilesPrivate }) =>
-      keepOlderFilesPrivate(userData),
+    // What an older version left in the profile for others to read becomes the user's alone,
+    // and what earlier runs left behind goes: temporary files of writes that a crash cut short
+    // and background images of the new tab page that the setting does not name.
+    void import('./profile-modes.ts').then(
+      ({ keepOlderFilesPrivate, removeLeftTemporaryFiles, pruneNewTabImages }) =>
+        Promise.all([
+          keepOlderFilesPrivate(userData),
+          removeLeftTemporaryFiles(userData),
+          pruneNewTabImages(newTabFolder, newTabImage()),
+        ]),
     );
     // The timer asks the windows about their tabs with their commands, which load meanwhile.
     void Promise.all([import('./tab-sleep.ts'), loadActivity(), windows.laterCode()])
@@ -1409,6 +1437,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           windows,
           web: webSessions,
           data,
+          downloads,
           updates,
         }),
       )

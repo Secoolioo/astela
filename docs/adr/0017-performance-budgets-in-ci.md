@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. [ADR 0057](0057-reader-view-and-picture-in-picture-in-isolated-worlds.md) adds a budget of 20 KiB for each script that the browser runs in web pages, which do not count as preloads.
+Accepted. [ADR 0057](0057-reader-view-and-picture-in-picture-in-isolated-worlds.md) adds a budget of 20 KiB for each script that the browser runs in web pages, which do not count as preloads. [ADR 0075](0075-blocker-data-measured-apart-from-the-unpacked-size.md) measures the data of the content blocker apart from the unpacked size, with a budget of 40 MB, and gives the rest of the package 10 MB of room over the Electron distribution.
 
 ## Date
 

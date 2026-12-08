@@ -1,4 +1,9 @@
-import { CustomThemeSetting, NewTabBackgroundSetting, ThemeSetting } from './core-settings.ts';
+import {
+  CustomThemeSetting,
+  DownloadFolderSetting,
+  NewTabBackgroundSetting,
+  ThemeSetting,
+} from './core-settings.ts';
 import { app, webContents, type Session, type WebContents } from 'electron';
 import { relaunch } from './relaunch.ts';
 import { accentColors, accentPresets } from '../domain/appearance/accent.ts';
@@ -164,9 +169,14 @@ export function connectSettingsPage(
       ignoredPolicyOf(policies.statuses(), definition.policy?.name),
     );
     // The folder of downloads shows as downloads use it, with Chrome's variables replaced.
-    return definition.key === 'downloads.folder' && typeof shownView.value === 'string'
-      ? { ...shownView, value: expandFolder(shownView.value) }
-      : shownView;
+    if (definition.key === 'downloads.folder' && typeof shownView.value === 'string') {
+      return { ...shownView, value: expandFolder(shownView.value) };
+    }
+    // A folder that a mandatory policy sets holds every download, so nothing asks where.
+    if (definition.key === 'downloads.ask' && settings.inspect(DownloadFolderSetting).locked) {
+      return { ...shownView, value: false, locked: true, changed: false, recommended: false };
+    }
+    return shownView;
   };
   router.handle(GetSettings, () => ({
     settings: [...shown.values()].map(view),
@@ -310,7 +320,9 @@ export function connectSettingsPage(
     }
   };
   const settingsListener = settings.onDidChange(({ keys }) => {
-    const changed = keys.flatMap((key) => {
+    // The folder's policy decides whether the question of each download can be on.
+    const affected = keys.includes('downloads.folder') ? [...keys, 'downloads.ask'] : keys;
+    const changed = [...new Set(affected)].flatMap((key) => {
       const definition = shown.get(key);
       return definition === undefined ? [] : [view(definition)];
     });

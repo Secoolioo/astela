@@ -7,6 +7,7 @@ import type { DataClient } from '../platform/electron/data-service-client.ts';
 import type { JsonFileSessionStore } from '../platform/node/session-store.ts';
 import type { JsonFileSettingsStore } from '../platform/node/json-settings-store.ts';
 import type { UpdateService } from '../domain/updates/update-service.ts';
+import type { Downloads } from './downloads.ts';
 import { relaunching } from './relaunch.ts';
 
 /** What the browser keeps and closes when it quits. */
@@ -25,6 +26,8 @@ export interface ShutdownDependencies {
     /** Waits until every call sent to the profile database so far has its answer. */
     settled(): Promise<void>;
   };
+  /** The list of downloads, once a download has loaded it. */
+  readonly downloads: Pick<Downloads, 'settled'> | undefined;
   /** The update service, once it has started. */
   readonly updates: Pick<UpdateService, 'installOnExit' | 'dispose'> | undefined;
 }
@@ -52,8 +55,13 @@ export async function shutDown(dependencies: ShutdownDependencies): Promise<void
       );
     e.join(session, 'session');
     // Changes sent to the profile database just before, such as a download that just
-    // finished, are written before the data service stops.
-    e.join(dependencies.data.settled(), 'data');
+    // finished, are written before the data service stops; a download that is still on its
+    // way into the list is sent first.
+    const downloads = dependencies.downloads?.settled() ?? Promise.resolve();
+    e.join(
+      downloads.then(() => dependencies.data.settled()),
+      'data',
+    );
     for (const each of web) {
       if (!each.isPersistent()) continue;
       each.flushStorageData();
