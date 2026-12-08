@@ -352,7 +352,7 @@
   "settings.permissionFor": "{permission} für {site}",
   "settings.permissionRemove": "{permission} für {site} entfernen",
   "shell.downloads": "Downloads",
-  "shell.downloadsActive": "Downloads ({count} laufen)",
+  "shell.downloadsActive": "Laufende Downloads: {count}",
   "overlay.downloads": "Downloads",
   "overlay.downloadsNone": "Noch nichts heruntergeladen.",
   "overlay.downloadProgress": "{received} von {total}",

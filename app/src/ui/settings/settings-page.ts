@@ -986,7 +986,13 @@ export class SettingsPage extends LitElement {
         );
       }
       page.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
-      const control = row?.querySelector<HTMLElement>('input, select, button') ?? target;
+      const control =
+        row?.querySelector<HTMLElement>(
+          'input:not(:disabled), select:not(:disabled), button:not(:disabled)',
+        ) ?? target;
+      // The row of a setting that a policy sets, whose controls take no focus, takes it itself,
+      // with the note that names the policy.
+      if (control === row) row.tabIndex = -1;
       control.focus({ preventScroll: true });
       if (heading !== null) {
         this.current = id;
