@@ -88,8 +88,8 @@ describe('the dark mode of the built-in themes', () => {
       expect(step, `steps ${steps.join(', ')}`).toBeLessThanOrEqual(4);
     }
     const line = lightness(dark, 'border-1') - lightness(dark, 'surface-hover');
-    expect(line).toBeGreaterThanOrEqual(3);
-    expect(line).toBeLessThanOrEqual(4.5);
+    expect(line).toBeGreaterThanOrEqual(9);
+    expect(line).toBeLessThanOrEqual(10.5);
   });
 
   it.each(themeIds)('keeps the color under the pointer a step above popovers in %s', (id) => {

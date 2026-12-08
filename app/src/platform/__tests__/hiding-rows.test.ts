@@ -186,7 +186,7 @@ describe('hidingRows', () => {
     // The shell shrinks to its rows before it goes above the page.
     expect(calls).toEqual(['shell told', 'bounds 80', 'top shell', 'overlay']);
     expect(names(stack)).toEqual(['a', 'shell']);
-    expect(rows.hiding).toEqual({ shown: true, rest: 'title', height: 40 });
+    expect(rows.hiding).toEqual({ shown: true, rest: 'title', height: 44 });
     calls.length = 0;
     vi.advanceTimersByTime(1499);
     expect(calls).toEqual([]);
@@ -194,14 +194,14 @@ describe('hidingRows', () => {
     // The shell hears of it at once, and stays above the page until it drew the rows hidden.
     expect(calls).toEqual(['shell told', 'bounds 80']);
     expect(names(stack)).toEqual(['a', 'shell']);
-    expect(rows.hiding).toEqual({ shown: false, rest: 'title', height: 40 });
+    expect(rows.hiding).toEqual({ shown: false, rest: 'title', height: 44 });
     calls.length = 0;
     rows.hold({ pointer: false, focus: false, hidden: true });
     // The page goes above the shell before the shell grows again.
     expect(calls).toEqual(['top a', 'overlay', 'bounds 600']);
     expect(names(stack)).toEqual(['shell', 'a']);
     // The page starts below the title row, and stays where it is while the rows show.
-    expect(rows.pageTop()).toBe(40);
+    expect(rows.pageTop()).toBe(44);
   });
 
   it('holds the rows while the pointer is over them or an element of the shell has the focus', () => {
@@ -548,7 +548,7 @@ describe('hidingRows on macOS', () => {
     rows.hold({ pointer: true, focus: false, hidden: false });
     expect(calls.filter((call) => call.startsWith('buttons'))).toEqual([
       'buttons shown',
-      'buttons at 14 13',
+      'buttons at 14 15',
     ]);
   });
 

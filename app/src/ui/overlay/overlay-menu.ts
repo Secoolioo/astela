@@ -191,8 +191,8 @@ export class OverlayMenu extends LitElement {
         white-space: nowrap;
       }
       svg {
-        width: 16px;
-        height: 16px;
+        width: 18px;
+        height: 18px;
         fill: none;
         stroke: currentColor;
         stroke-width: 1.5;
