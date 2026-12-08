@@ -136,6 +136,27 @@ test.describe('with policies of the machine', () => {
     }
   });
 
+  test('lets an exception with a scheme and without a port hold on any port of the site, as Chrome does', async () => {
+    const policies = new MachinePolicies('e2e-popups-any-port');
+    try {
+      // The fixture server is not on port 80, the default port of http, and the pattern that
+      // names the scheme decides before the one that names the host alone.
+      expect(new URL(server.origin).port).not.toBe('');
+      policies.set({ PopupsBlockedForUrls: [host()], PopupsAllowedForUrls: [`http://${host()}`] });
+      const browser = await launch();
+      try {
+        await open(browser, popunder());
+        await expect(browser.shell.getByRole('tab')).toHaveCount(2, { timeout: 10_000 });
+        await waitForPage(browser, (url) => url === `${server.origin}/opened.html?onload`);
+        await expect(chip(browser)).toHaveCount(0);
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      policies.remove();
+    }
+  });
+
   test('lets a mandatory default beat what people chose for a site, which they cannot change', async () => {
     const policies = new MachinePolicies('e2e-popups-mandatory');
     try {

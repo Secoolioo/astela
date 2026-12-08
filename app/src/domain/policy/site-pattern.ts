@@ -7,7 +7,8 @@ import { canonicalHost, type HostForm } from './url-filter.ts';
 /**
  * A pattern of sites, as Chrome reads it: a scheme such as `https://` and a port such as `:8443`
  * narrow the host, `*` stands for any scheme, host or port, and `*` alone names every site. A
- * scheme without a port means the default port of the scheme. A path is not part of it.
+ * pattern without a port names every port, also one with a scheme, so `https://example.com`
+ * names `https://example.com:8443` too. A path is not part of it.
  */
 export interface SitePattern {
   /** The scheme in lower case, or `undefined` for any. */
@@ -30,6 +31,10 @@ export interface SitePattern {
 export interface SiteOfAddress {
   readonly scheme: string;
   readonly host: string;
+  /**
+   * The port, or `undefined` for an address of a scheme without ports, such as `file:`, which
+   * only the patterns for any port name, as in Chrome.
+   */
   readonly port: string | undefined;
 }
 
@@ -64,12 +69,12 @@ export function parseSitePattern(
     if (host === undefined) return undefined;
   } else if (below !== undefined) return undefined;
   if (port !== undefined && port !== '*' && Number(port) > 65535) return undefined;
-  const defaultPort = scheme === undefined ? undefined : defaultPorts[scheme];
   return {
     scheme,
     host,
     below: below !== undefined,
-    port: port === '*' ? undefined : port === undefined ? defaultPort : String(Number(port)),
+    // As in Chrome, a missing port is any port, not the default port of the scheme.
+    port: port === undefined || port === '*' ? undefined : String(Number(port)),
   };
 }
 

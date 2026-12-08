@@ -25,9 +25,10 @@ describe('popupLists', () => {
     expect(lists.listed('https://example.com/')).toBeUndefined();
   });
 
-  it('lets the pattern with the scheme and the port win when both lists name a site', () => {
+  it('lets the pattern with the scheme win on every port when both lists name a site', () => {
     expect(lists.listed('https://both.example/')).toBe('block');
-    expect(lists.listed('https://both.example:8443/')).toBe('allow');
+    // A scheme without a port names every port, as in Chrome, not only the default one.
+    expect(lists.listed('https://both.example:8443/')).toBe('block');
     expect(lists.listed('http://both.example/')).toBe('allow');
   });
 
@@ -48,6 +49,19 @@ describe('popupLists', () => {
     expect(popupLists(['[*.]example.com:8443'], ['example.com']).listed(port)).toBe('allow');
     expect(popupLists(['https://example.com:*'], ['example.com:8443']).listed(port)).toBe('allow');
     expect(popupLists(['example.com'], ['https://example.com:*']).listed(port)).toBe('allow');
+  });
+
+  it('lets a scheme without a port name every port, so an exception holds on any port, as Chrome does', () => {
+    const exception = popupLists(['[*.]example.com'], ['https://sso.example.com']);
+    expect(exception.listed('https://sso.example.com:8443/sign-in')).toBe('allow');
+    const portal = popupLists([], ['https://portal.example.org']);
+    expect(portal.listed('https://portal.example.org:8443/')).toBe('allow');
+  });
+
+  it('lets a pattern with the port decide before a scheme without a port, as Chrome does', () => {
+    const page = 'https://example.com/';
+    expect(popupLists(['https://example.com'], ['example.com:443']).listed(page)).toBe('allow');
+    expect(popupLists(['example.com:443'], ['https://example.com']).listed(page)).toBe('block');
   });
 
   it('lets the blocked list win where both lists hold the same pattern', () => {
@@ -104,11 +118,12 @@ describe('parseSitePattern', () => {
       below: true,
       port: undefined,
     });
+    // A scheme without a port names every port, as in Chrome.
     expect(parseSitePattern('https://example.com/')).toEqual({
       scheme: 'https',
       host: 'example.com',
       below: false,
-      port: '443',
+      port: undefined,
     });
     expect(parseSitePattern('*://bücher.example:*', punycode)).toEqual({
       scheme: undefined,
@@ -167,14 +182,34 @@ describe('patternNames', () => {
   it('names a site by its scheme, its host or a host above it, and its port', () => {
     const below = parseSitePattern('[*.]example.com');
     const exact = parseSitePattern('http://example.com');
-    if (below === undefined || exact === undefined) throw new Error('no pattern');
+    const port = parseSitePattern('example.com:8080');
+    if (below === undefined || exact === undefined || port === undefined) {
+      throw new Error('no pattern');
+    }
     expect(patternNames(below, site('https://a.b.example.com/'))).toBe(true);
     expect(patternNames(below, site('https://example.com:8443/'))).toBe(true);
     expect(patternNames(below, site('https://badexample.com/'))).toBe(false);
     expect(patternNames(exact, site('http://example.com:80/'))).toBe(true);
-    expect(patternNames(exact, site('http://example.com:8080/'))).toBe(false);
+    expect(patternNames(exact, site('http://example.com:8080/'))).toBe(true);
     expect(patternNames(exact, site('https://example.com/'))).toBe(false);
     expect(patternNames(exact, site('http://www.example.com/'))).toBe(false);
+    expect(patternNames(port, site('https://example.com:8080/'))).toBe(true);
+    expect(patternNames(port, site('http://example.com/'))).toBe(false);
+  });
+
+  it('names an address without a port, such as that of a file, only by a pattern for any port', () => {
+    const any = parseSitePattern('*');
+    const host = parseSitePattern('server');
+    const port = parseSitePattern('*:80');
+    if (any === undefined || host === undefined || port === undefined) {
+      throw new Error('no pattern');
+    }
+    const file = site('file:///home/page.html');
+    expect(file).toEqual({ scheme: 'file', host: '', port: undefined });
+    expect(patternNames(any, file)).toBe(true);
+    expect(patternNames(port, file)).toBe(false);
+    expect(patternNames(host, site('file://server/share/page.html'))).toBe(true);
+    expect(patternNames(host, file)).toBe(false);
   });
 });
 
