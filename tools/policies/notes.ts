@@ -110,7 +110,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   DownloadDirectory: {
     summary: 'The folder where downloads are saved; empty for the downloads folder of the system.',
     details:
-      'The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`).',
+      'The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`). As a mandatory policy, the folder holds every download, as in Chrome: the browser does not ask where to save, also where `PromptForDownloadLocation` or the setting asks.',
     example: '/srv/downloads',
     windowsExample: 'D:\\Downloads',
   },
@@ -148,7 +148,10 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     details:
       "With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Chrome's `2`, which makes every window private, is not supported and not valid.",
   },
-  PromptForDownloadLocation: { summary: 'Whether the browser asks where to save each download.' },
+  PromptForDownloadLocation: {
+    summary: 'Whether the browser asks where to save each download.',
+    details: 'A mandatory `DownloadDirectory` turns the question off, as in Chrome.',
+  },
   ProxyBypassList: {
     summary:
       'The hosts that `ProxyMode` `fixed_servers` reaches without the proxy, separated by commas, such as `*.intranet.example.com,192.168.0.0/16`.',

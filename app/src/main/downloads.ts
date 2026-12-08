@@ -88,6 +88,8 @@ export class Downloads {
   /** Newest first. */
   private readonly entries: Entry[] = [];
   private readonly loaded: Promise<void>;
+  /** Downloads on their way into the stored list, until the list has their state. */
+  private readonly storing = new Set<Promise<void>>();
   private nextId = 1;
   /** Whether regular windows (`false`) and private windows (`true`) show the button. */
   private readonly shown = new Set<boolean>();
@@ -336,9 +338,19 @@ export class Downloads {
     });
   }
 
+  /**
+   * Waits until every download has been sent to the stored list with its state: the browser
+   * waits for this before it waits for the data service and quits, so that a download that
+   * finished just before is kept as finished.
+   */
+  async settled(): Promise<void> {
+    await this.loaded;
+    await Promise.all(this.storing);
+  }
+
   /** Adds a download to the stored list, once the list from before has loaded. */
   private store(entry: Entry): void {
-    void this.loaded.then(async () => {
+    const stored = this.loaded.then(async () => {
       try {
         entry.dbId = await this.deps.data.call('addDownload', entry.url, entry.path, entry.total);
         if (entry.state !== 'progressing') this.save(entry);
@@ -346,6 +358,8 @@ export class Downloads {
         this.deps.logger.warn('A download was not added to the list', { error: String(error) });
       }
     });
+    this.storing.add(stored);
+    void stored.then(() => this.storing.delete(stored));
   }
 
   private async load(): Promise<void> {
