@@ -344,8 +344,22 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
 function invalidJson(error: unknown, text: string): string {
   const said = /\(line (\d+) column (\d+)\)/.exec(String(error));
   const place =
-    said === null ? jsonErrorPlace(text) : { line: Number(said[1]), column: Number(said[2]) };
+    said === null ? placeOfMistake(text) : { line: Number(said[1]), column: Number(said[2]) };
   return place === undefined
     ? 'Invalid JSON'
     : `Invalid JSON at line ${place.line}, column ${place.column}`;
+}
+
+/**
+ * Where a text stops being valid JSON, or `undefined` when that cannot be found: the search
+ * follows each nested array and object with a call of its own, so a text nested deeply enough
+ * overflows the stack, and then only the place stays unknown.
+ * @param text - The text of the file.
+ */
+function placeOfMistake(text: string): { line: number; column: number } | undefined {
+  try {
+    return jsonErrorPlace(text);
+  } catch {
+    return undefined;
+  }
 }

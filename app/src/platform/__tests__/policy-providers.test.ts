@@ -370,6 +370,19 @@ describe('LinuxJsonPolicyProvider', () => {
     expect(errors.every((e) => e.unread === true)).toBe(true);
   });
 
+  it('reports a file nested too deeply to find its mistake as invalid, and reads the others', async () => {
+    const io = new FakeIo();
+    // A file cut off inside a deeply nested value: JSON.parse names no place for the mistake,
+    // and the search for it goes one call deeper for each level.
+    io.files.set('/p/managed/a.json', new TextEncoder().encode('['.repeat(200_000)));
+    io.files.set('/p/managed/b.json', new TextEncoder().encode('{"ShowHomeButton": true}'));
+    const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    expect(errors).toEqual([
+      { source: '/p/managed/a.json', message: 'Invalid JSON', unread: true },
+    ]);
+    expect(values.map(({ name, value }) => [name, value])).toEqual([['ShowHomeButton', true]]);
+  });
+
   it('reports a folder that exists but cannot be read, and counts a missing one as empty', async () => {
     const io = new FakeIo();
     io.unreadable.add('/p/managed');

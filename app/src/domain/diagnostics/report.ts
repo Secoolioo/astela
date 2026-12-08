@@ -52,8 +52,11 @@ export function reportText(snapshot: DiagnosticsSnapshot, identity: Identity): s
   lines.push('', '## Updates', `State: ${updateState(updates)}`, `Channel: ${updates.channel}`);
   lines.push(
     `Feed: ${updates.customFeed ? 'server of the organization (hidden)' : (updates.feed ?? '')}`,
-    `Last check: ${updates.lastCheckAt === undefined ? 'none yet' : new Date(updates.lastCheckAt).toISOString()}`,
   );
+  // A check that runs or found an update has no time in the state of the updater.
+  if (updates.lastCheckAt !== undefined) {
+    lines.push(`Last check: ${new Date(updates.lastCheckAt).toISOString()}`);
+  }
   return `${redactAccount(lines.join('\n'), identity)}\n`;
 }
 
@@ -64,5 +67,9 @@ function updateState(updates: DiagnosticsSnapshot['updates']): string {
   }
   if (updates.state === 'ready') return `ready to install: ${updates.version ?? ''}`;
   if (updates.state === 'failed') return `error: ${updates.message ?? ''}`;
-  return updates.state === 'idle' ? 'up to date' : updates.state;
+  // Before its first check, the updater is idle too, but without the time of a check.
+  if (updates.state === 'idle') {
+    return updates.lastCheckAt === undefined ? 'not checked yet' : 'up to date';
+  }
+  return updates.state;
 }

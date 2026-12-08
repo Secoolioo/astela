@@ -290,7 +290,7 @@
   "diagnostics.updates.feed": "Update feed",
   "diagnostics.updates.customFeed": "The server of your organization (address hidden)",
   "diagnostics.updates.lastCheck": "Last check",
-  "diagnostics.updates.never": "No check yet",
+  "diagnostics.updates.never": "The browser has not checked for updates yet.",
   "diagnostics.updates.starting": "The updater is starting.",
   "diagnostics.updates.off": "Updates are turned off by a policy.",
   "diagnostics.updates.installType": "This installation does not update itself; your package manager or administrator does.",

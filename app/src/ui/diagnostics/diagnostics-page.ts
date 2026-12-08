@@ -365,13 +365,7 @@ export class DiagnosticsPage extends LitElement {
   }
 
   private renderUpdates(updates: Updates): TemplateResult {
-    const checked =
-      updates.lastCheckAt === undefined
-        ? this.t('diagnostics.updates.never')
-        : new Intl.DateTimeFormat(this.i18n?.language, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          }).format(updates.lastCheckAt);
+    const { lastCheckAt } = updates;
     return html`<h2>${this.t('diagnostics.updates')}</h2>
       <section aria-label=${this.t('diagnostics.updates')}>
         <dl>
@@ -381,8 +375,18 @@ export class DiagnosticsPage extends LitElement {
           <dd class=${updates.customFeed ? '' : 'path'}>
             ${updates.customFeed ? this.t('diagnostics.updates.customFeed') : (updates.feed ?? '')}
           </dd>
-          <dt>${this.t('diagnostics.updates.lastCheck')}</dt>
-          <dd>${checked}</dd>
+          ${
+            // A check that runs or found an update has no time in the state of the updater.
+            lastCheckAt === undefined
+              ? nothing
+              : html`<dt>${this.t('diagnostics.updates.lastCheck')}</dt>
+                  <dd>
+                    ${new Intl.DateTimeFormat(this.i18n?.language, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    }).format(lastCheckAt)}
+                  </dd>`
+          }
         </dl>
       </section>`;
   }
@@ -401,7 +405,12 @@ export class DiagnosticsPage extends LitElement {
       case 'checking':
         return this.t('diagnostics.updates.checking');
       case 'idle':
-        return this.t('diagnostics.updates.idle');
+        // Before its first check, the updater is idle too, but without the time of a check.
+        return this.t(
+          updates.lastCheckAt === undefined
+            ? 'diagnostics.updates.never'
+            : 'diagnostics.updates.idle',
+        );
       case 'downloading':
         return this.t('diagnostics.updates.downloading', {
           version,

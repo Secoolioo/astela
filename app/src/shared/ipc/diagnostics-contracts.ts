@@ -72,8 +72,9 @@ export type DiagnosticsPolicies = v.InferOutput<typeof DiagnosticsPolicies>;
 /**
  * What the updater does, and where it looks for updates. The state is `starting` while the
  * updater has not started yet; the reason tells why it is `disabled`; `lastCheckAt` is the time
- * in milliseconds when the last check ended; `feed` is missing when `customFeed` says that the
- * policy `UpdateURL` points to a server of the organization, whose address stays hidden.
+ * in milliseconds when the last check ended, which only the states `idle` and `failed` carry,
+ * so an `idle` state without it has not checked yet; `feed` is missing when `customFeed` says
+ * that the policy `UpdateURL` points to a server of the organization, whose address stays hidden.
  */
 export const DiagnosticsUpdates = v.strictObject({
   state: v.picklist(['starting', 'disabled', 'idle', 'checking', 'downloading', 'ready', 'failed']),

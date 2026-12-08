@@ -200,6 +200,29 @@ describe('reportText', () => {
     expect(text).toContain('Feed: server of the organization (hidden)');
   });
 
+  it('tells an updater that has not checked yet from one that is up to date, and names only a known time', () => {
+    const feed = { channel: 'beta', customFeed: false, feed: 'https://astela.example' };
+    const unchecked = reportText({ ...snapshot, updates: { state: 'idle', ...feed } }, {});
+    expect(unchecked).toContain('State: not checked yet');
+    expect(unchecked).not.toContain('Last check');
+    const checked = reportText(
+      {
+        ...snapshot,
+        updates: { state: 'idle', lastCheckAt: Date.UTC(2026, 11, 8, 9, 30), ...feed },
+      },
+      {},
+    );
+    expect(checked).toContain('State: up to date');
+    expect(checked).toContain('Last check: 2026-12-08T09:30:00.000Z');
+    // A check found this update, but the state of the updater carries no time then.
+    const ready = reportText(
+      { ...snapshot, updates: { state: 'ready', version: '0.1.0-beta.9', ...feed } },
+      {},
+    );
+    expect(ready).toContain('State: ready to install: 0.1.0-beta.9');
+    expect(ready).not.toContain('Last check');
+  });
+
   it('leaves out sensitive values and the account', () => {
     const text = reportText(snapshot, { home: '/home/ada', user: 'ada' });
     expect(text).toContain('ProxyServer = (hidden)');

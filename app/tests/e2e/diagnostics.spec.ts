@@ -36,6 +36,17 @@ function valueOf(page: Page, label: string): ReturnType<Page['locator']> {
   return page.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('+ dd');
 }
 
+/**
+ * Makes the browser answer with this state when the page asks for the updater, which a test
+ * build keeps off. The page asks every 3 seconds.
+ */
+async function answerUpdates(browser: Browser, updates: Record<string, unknown>): Promise<void> {
+  await browser.main.evaluate(({ ipcMain }, answer) => {
+    ipcMain.removeHandler('diagnostics.updates');
+    ipcMain.handle('diagnostics.updates', () => answer);
+  }, updates);
+}
+
 test('shows the versions and the folders of the browser', async () => {
   const browser = await launch();
   try {
@@ -62,6 +73,38 @@ test('shows the versions and the folders of the browser', async () => {
       await expect(page.getByText(recommendedFolder, { exact: true })).toBeVisible();
     }
     await expect(page.getByRole('heading', { name: 'Updates' })).toBeVisible();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('says that the updater has not checked yet, and names the time of a check only when it is known', async () => {
+  const browser = await launch();
+  try {
+    const page = await openDiagnostics(browser);
+    const feed = { channel: 'beta', customFeed: false, feed: 'https://astela.example' };
+    const lastCheck = page.locator('dt', { hasText: /^Last check$/ });
+    // Before its first check, the updater is idle, as it is after a check that found nothing.
+    await answerUpdates(browser, { state: 'idle', ...feed });
+    await expect(valueOf(page, 'State')).toHaveText(
+      'The browser has not checked for updates yet.',
+      { timeout: 10_000 },
+    );
+    await expect(lastCheck).toHaveCount(0);
+    // A check found this update, but the state of the updater carries no time then.
+    await answerUpdates(browser, { state: 'ready', version: '0.1.0-beta.9', ...feed });
+    await expect(valueOf(page, 'State')).toHaveText(
+      'Version 0.1.0-beta.9 is ready and installs when the browser quits.',
+      { timeout: 10_000 },
+    );
+    await expect(lastCheck).toHaveCount(0);
+    await answerUpdates(browser, {
+      state: 'idle',
+      lastCheckAt: Date.UTC(2026, 11, 8, 9, 30),
+      ...feed,
+    });
+    await expect(valueOf(page, 'State')).toHaveText('Up to date.', { timeout: 10_000 });
+    await expect(valueOf(page, 'Last check')).toContainText('2026');
   } finally {
     await browser.close();
   }
