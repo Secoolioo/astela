@@ -157,6 +157,8 @@ function run(
       }
       break;
     case 'inspect':
+      // A policy may have turned the tools off while the menu was open.
+      if (!deps.developerTools()) break;
       // In a window of their own, as F12 opens them, so the page keeps its size.
       if (!contents.isDevToolsOpened()) contents.openDevTools({ mode: 'detach' });
       contents.inspectElement(params.x, params.y);

@@ -948,6 +948,89 @@ test('leaves the keys of private windows and the developer tools to the page onc
   }
 });
 
+test('keeps an open private window from opening others and closes the developer tools once a policy turns them off', async () => {
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  const server = new FixtureServer();
+  await server.start();
+  const policies: LeveledValues = {
+    mandatory: { PrivateModeAvailability: 1, DeveloperToolsAvailability: 2 },
+    recommended: {},
+  };
+  const created: string[] = [];
+  try {
+    const browser = await launch();
+    try {
+      await recordMenus(browser);
+      await pressNative(browser, 'N', ['primary', 'shift']);
+      const shell = await privateShell(browser);
+      const url = `${server.origin}/opener.html`;
+      const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+      await address.fill(url);
+      await address.press('Enter');
+      const page = await waitForPage(browser, (shown) => shown === url);
+      const toolsOpen = (): Promise<boolean> =>
+        browser.main.evaluate(
+          ({ webContents }, shown) =>
+            webContents
+              .getAllWebContents()
+              .some((contents) => contents.getURL() === shown && contents.isDevToolsOpened()),
+          url,
+        );
+      await browser.main.evaluate(({ webContents }, shown) => {
+        const contents = webContents.getAllWebContents().find((each) => each.getURL() === shown);
+        contents?.openDevTools({ mode: 'detach' });
+      }, url);
+      await expect.poll(toolsOpen).toBe(true);
+      // A context menu that opened before offers Inspect.
+      await page.click('#link', { button: 'right' });
+      // An administrator turns private windows and the developer tools off while the browser
+      // runs; it reads the policies again when one of its windows gets the focus.
+      setTypedPolicies(policies, created);
+      await browser.main.evaluate(({ BaseWindow }) => {
+        BaseWindow.getAllWindows()[0]?.emit('focus');
+      });
+      await expect.poll(toolsOpen).toBe(false);
+      await chooseMenuItem(browser, ['Inspect']);
+      await new Promise((done) => setTimeout(done, 500));
+      expect(await toolsOpen()).toBe(false);
+      // What the private page opens goes into tabs of its window: a popup and a link that
+      // Shift opens in a new window.
+      const windows = (): Promise<number> =>
+        browser.main.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+      expect(await windows()).toBe(2);
+      const tabs = async (): Promise<number> => (await shellState(shell)).tabs.length;
+      await page.click('#popup');
+      await expect.poll(tabs).toBe(2);
+      await shell.getByRole('tab', { name: /Fixture opener/u }).click();
+      await page.click('#link', { modifiers: ['Shift'] });
+      await expect.poll(tabs).toBe(3);
+      expect(await windows()).toBe(2);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    removeTypedPolicies(policies, created);
+    await server.stop();
+  }
+});
+
+/** The shell of the private window, once it is open. */
+async function privateShell(browser: Browser): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const page of browser.cdp.contexts().flatMap((context) => context.pages())) {
+        if (!page.url().startsWith('app://shell')) continue;
+        const state = await shellState(page).catch(() => undefined);
+        if (state?.private === true) found = page;
+      }
+      return found !== undefined;
+    })
+    .toBe(true);
+  if (found === undefined) throw new Error('No private window');
+  return found;
+}
+
 test('writes a warning that --safe-mode has no effect yet', async () => {
   const browser = await launch(['--safe-mode']);
   try {
