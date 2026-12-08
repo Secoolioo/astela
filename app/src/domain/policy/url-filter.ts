@@ -26,6 +26,31 @@ export type HostForm = (host: string) => string;
 
 const lowerCase: HostForm = (host) => host.toLowerCase();
 
+/** Turns the path of a local file into the form in which filters and addresses compare. */
+export type FileForm = (path: string) => string;
+
+const asWritten: FileForm = (path) => path;
+
+/**
+ * The form in which the paths of local files compare on a system, as its file systems tell
+ * names apart: as written on Linux; in lower case on Windows and macOS, whose file systems
+ * ignore case; and on macOS with composed letters, as names of folders there may come
+ * decomposed (NFD). Escapes such as `%C3%A9` are read first, so they compare as their letters.
+ * @param platform - The system, as `process.platform` names it.
+ */
+export function localFileForm(platform: string): FileForm {
+  if (platform !== 'win32' && platform !== 'darwin') return asWritten;
+  return (path) => {
+    let text = path;
+    try {
+      text = decodeURIComponent(path);
+    } catch {
+      // A `%` that starts no escape stays as written.
+    }
+    return (platform === 'darwin' ? text.normalize('NFC') : text).toLowerCase();
+  };
+}
+
 /** A condition on a parameter of the query: its key, and its value or the start of it. */
 interface QueryCondition {
   readonly key: string;
@@ -66,12 +91,14 @@ const ipv4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
  * @param filter - An entry of a list.
  * @param allow - Whether the entry comes from the allowlist.
  * @param hostForm - Turns its host into the form of the hosts of addresses.
+ * @param fileForm - Turns the path of a filter of local files into the form in which it compares.
  * @returns The filter, or `undefined` when the entry is none.
  */
 export function parseUrlFilter(
   filter: string,
   allow: boolean,
   hostForm: HostForm = lowerCase,
+  fileForm: FileForm = asWritten,
 ): UrlFilterEntry | undefined {
   const text = filter.trim();
   if (text === '' || /\s/.test(text)) return undefined;
@@ -84,7 +111,7 @@ export function parseUrlFilter(
   // A filter of local files names the start of their path; their addresses have no host.
   if (scheme === 'file') {
     const local = filePathForm(beforeQuery);
-    return local === '' ? undefined : { ...none, scheme, path: local };
+    return local === '' ? undefined : { ...none, scheme, path: fileForm(local) };
   }
   const pathStart = beforeQuery.indexOf('/');
   const path = pathStart === -1 ? '' : pathForm(beforeQuery.slice(pathStart));
@@ -154,11 +181,13 @@ const pastWildcard: ReadonlySet<string> = new Set([
  * @param blocklist - The blocked addresses, as filters.
  * @param allowlist - The exceptions.
  * @param hostForm - Turns the hosts of the filters into the form of the hosts of addresses.
+ * @param fileForm - The form in which paths of local files compare, see {@link localFileForm}.
  */
 export function urlFilters(
   blocklist: readonly string[],
   allowlist: readonly string[],
   hostForm: HostForm = lowerCase,
+  fileForm: FileForm = asWritten,
 ): UrlFilters {
   const ignored: IgnoredFilter[] = [];
   const read = (list: readonly string[], allow: boolean): UrlFilterEntry[] => {
@@ -166,7 +195,7 @@ export function urlFilters(
     const invalid: number[] = [];
     const entries: UrlFilterEntry[] = [];
     for (const [index, text] of list.slice(0, urlFilterLimit).entries()) {
-      const entry = parseUrlFilter(text, allow, hostForm);
+      const entry = parseUrlFilter(text, allow, hostForm, fileForm);
       if (entry === undefined) invalid.push(index + 1);
       else entries.push(entry);
     }
@@ -185,7 +214,7 @@ export function urlFilters(
   const entries = [...blocked, ...allowed];
   const blocks = (url: string): boolean => {
     if (entries.length === 0) return false;
-    const parts = addressParts(url);
+    const parts = addressParts(url, fileForm);
     if (parts === undefined || parts.scheme === 'app' || parts.scheme === 'about') return false;
     let best: UrlFilterEntry | undefined;
     for (const entry of entries) {
@@ -225,19 +254,19 @@ const defaultPorts: Readonly<Record<string, number>> = {
 const addressPattern =
   /^([a-z][a-z0-9+.-]*):(?:\/\/(?:[^@/?#]*@)?(\[[^\]/?#]*\]|[^:/?#]*)(?::(\d*))?)?([^?#]*)(?:\?([^#]*))?/i;
 
-function addressParts(url: string): AddressParts | undefined {
+function addressParts(url: string, fileForm: FileForm): AddressParts | undefined {
   const match = addressPattern.exec(url);
   if (match === null) return undefined;
   const [, rawScheme = '', host = '', port = '', path = '', query = ''] = match;
   const scheme = rawScheme.toLowerCase();
   // The address of a blob or a file system counts by the address inside it, as in Chrome.
   if (scheme === 'blob' || scheme === 'filesystem')
-    return addressParts(url.slice(scheme.length + 1));
+    return addressParts(url.slice(scheme.length + 1), fileForm);
   return {
     scheme,
     host: host.toLowerCase().replace(/\.$/, ''),
     port: port === '' ? (defaultPorts[scheme] ?? 0) : Number(port),
-    path: scheme === 'file' ? driveForm(path) : path,
+    path: scheme === 'file' ? fileForm(driveForm(path)) : path,
     params: query.split('&'),
   };
 }

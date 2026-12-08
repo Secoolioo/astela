@@ -634,6 +634,25 @@ test('hides cookie notices and annoyances once their lists are on in the setting
   }
 });
 
+test('turns blocking off for a site without blocking written in another case and with a final dot', async () => {
+  // As the settings file, an import or a policy may write it.
+  const browser = await launch([], {
+    settings: { 'contentBlocker.allowedSites': ['News.LocalHost.'] },
+  });
+  try {
+    const port = new URL(server.origin).port;
+    const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(`http://www.news.localhost:${port}/blocker.html`);
+    await address.press('Enter');
+    await waitForPage(browser, (url) => url.endsWith('/blocker.html'));
+    await expect(
+      browser.shell.getByRole('button', { name: 'Content blocker: off on this site' }),
+    ).toBeVisible();
+  } finally {
+    await browser.close();
+  }
+});
+
 test('lists the sites without blocking in the settings, to remove and to add them', async () => {
   const browser = await launch([], {
     settings: { 'contentBlocker.allowedSites': ['news.localhost'] },
