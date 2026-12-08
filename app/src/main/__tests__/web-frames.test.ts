@@ -14,7 +14,10 @@ const channels: {
   elements?: ElementsHandler;
   keys?: KeyListener;
   media?: MediaListener;
+  shown?: FrameListener;
 } = {};
+/** How many listeners answer whether a page shows: the frames', and those of the web pages. */
+let shownListeners = 1;
 
 vi.mock('electron', () => ({
   ipcMain: {
@@ -23,7 +26,9 @@ vi.mock('electron', () => ({
       if (channel === 'webauthn.request') channels.keys = listener;
       if (channel === 'media.protected') channels.media = listener;
       if (channel === 'page.prompt') channels.prompt = listener;
+      if (channel === 'page.shown') channels.shown = listener;
     },
+    listenerCount: (channel: string) => (channel === 'page.shown' ? shownListeners : 0),
     handle: (channel: string, handler: ElementsHandler) => {
       if (channel === 'blocker.elements') channels.elements = handler;
     },
@@ -155,5 +160,24 @@ describe('listenToFrames', () => {
     const request = frameRequest();
     channels.prompt?.(request, 'Your name?', 'x');
     expect(prompts).toEqual([[request, 'Your name?', 'x']]);
+  });
+
+  it('counts the page of a video as shown while the code for web pages does not answer', () => {
+    listenToFrames(
+      () => Promise.reject(new Error('unused')),
+      '/app/frame.cjs',
+      logger().logger,
+      () => undefined,
+    );
+    const alone = frameRequest();
+    channels.shown?.(alone);
+    // Without the code for web pages, which may fail to load, the page never waits.
+    expect(alone.returnValue).toBe(true);
+    shownListeners = 2;
+    const answered = frameRequest();
+    channels.shown?.(answered);
+    // The code for web pages answers whether the window shows the tab.
+    expect(answered.returnValue).toBeUndefined();
+    shownListeners = 1;
   });
 });

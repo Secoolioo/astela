@@ -53,7 +53,9 @@ export interface FrameReports {
  * The frames also report their requests for security keys, and the sessions the accounts of a
  * key to choose from, which go to the questions for security keys, and requests for protected
  * playback that failed.
- * The frame preload also asks for the answer of `prompt()`, which the frame waits for.
+ * The frame preload also asks for the answer of `prompt()`, which the frame waits for, and
+ * whether the window shows the page of a video or sound file, which the code for web pages
+ * answers; without that code, which may fail to load, the page counts as shown.
  * @param frames - Loads the answers, or gives the ones that have loaded.
  * @param preload - Path of the frame preload.
  * @param logger - Receives the error when the answers cannot load.
@@ -103,6 +105,11 @@ export function listenToFrames(
     if (typeof keySystem === 'string' && keySystem.length <= 100) {
       reports?.protectedMedia(event.sender);
     }
+  });
+  // The page of a video or sound file waits for the answer, which the code for web pages gives
+  // once it listens too (`web-pages.ts`).
+  ipcMain.on('page.shown', (event) => {
+    if (ipcMain.listenerCount('page.shown') === 1) event.returnValue = true;
   });
   return (session) => {
     session.registerPreloadScript({ type: 'frame', id: 'content-blocker', filePath: preload });
