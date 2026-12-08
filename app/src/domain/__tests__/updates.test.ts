@@ -309,6 +309,12 @@ describe('UpdateService', () => {
       kind: 'disabled',
       reason: 'install-type',
     });
+    // An installation that people cannot write to gets its updates from IT too.
+    expect(make({ installType: 'mac', readOnly: true }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'install-type',
+    });
+    expect(make({ installType: 'mac', readOnly: false }).service.state).toEqual({ kind: 'idle' });
     const { service, engine } = make({ hasKeys: false });
     expect(service.state).toEqual({ kind: 'disabled', reason: 'no-keys' });
     expect(await service.check()).toEqual(service.state);

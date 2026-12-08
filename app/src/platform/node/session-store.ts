@@ -52,6 +52,8 @@ export class JsonFileSessionStore implements Disposable {
   private writing: Promise<void> = Promise.resolve();
   /** How many writes of the session files are on their way or wait for those before. */
   private writes = 0;
+  /** Whether the store takes no session to write any more, as after the session of a quit. */
+  private disposed = false;
 
   /**
    * @param path - Path of `session.json`.
@@ -135,6 +137,7 @@ export class JsonFileSessionStore implements Disposable {
    * @param session - The tabs of the open windows.
    */
   schedule(session: SessionSnapshot): void {
+    if (this.disposed) return;
     this.pending = session;
     this.take = undefined;
     this.arm(this.debounceMs);
@@ -148,6 +151,7 @@ export class JsonFileSessionStore implements Disposable {
    * @param take - Gives the tabs of the open windows, or `undefined` when none are kept.
    */
   scheduleLater(take: () => SessionSnapshot | undefined): void {
+    if (this.disposed) return;
     this.take = take;
     this.arm(this.laterMs);
   }
@@ -209,8 +213,13 @@ export class JsonFileSessionStore implements Disposable {
     return written;
   }
 
-  /** Cancels a scheduled write. Call {@link JsonFileSessionStore.flush} first. */
+  /**
+   * Cancels a scheduled write and takes no session to write any more, as once the session of a
+   * quit is on its way: the windows that close after it, and a window that opens while the
+   * browser still waits to exit, would replace it. Call {@link JsonFileSessionStore.flush} first.
+   */
   dispose(): void {
+    this.disposed = true;
     this.timer?.dispose();
   }
 

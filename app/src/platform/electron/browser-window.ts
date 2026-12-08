@@ -218,7 +218,8 @@ export interface BrowserWindowOptions {
    * Called when Windows ends its session, as at a sign-out or a shutdown, which ends the browser
    * without quitting it: first as Windows asks whether it may, which people may still cancel,
    * then once more as the session ends, right before Windows ends the browser. Windows asks
-   * each window.
+   * each window. Restart Manager asks the same to close the browser, as for an installer, which
+   * ends no session: the second call does not come then.
    */
   readonly onSessionEnd?: (ending: boolean) => void;
   /**
@@ -1804,11 +1805,11 @@ export class BrowserWindowController implements Disposable, TabViewPort {
         }
         break;
       case 'window.fullscreen': {
-        // In the full screen of a page that people did not choose, the shortcut ends it, as
-        // Escape does and as in Chrome, and the window leaves full screen with the page. On
+        // In the full screen of a page, the shortcut ends it, as Escape does, and the window
+        // leaves full screen with the page, also when people put it there, as in Chrome. On
         // macOS, the page's full screen is not the system's, which the window would otherwise
         // enter on top of it, and keep once the page left.
-        const page = this.userFullScreen ? undefined : this.fullScreenTab;
+        const page = this.fullScreenTab;
         const contents = page === undefined ? undefined : this.entries.get(page)?.view.webContents;
         if (contents !== undefined && !contents.isDestroyed()) {
           contents
@@ -1816,6 +1817,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
               { code: 'document.exitFullscreen()' },
             ])
             .catch(() => undefined);
+          if (this.userFullScreen) this.setFullScreen(false);
           break;
         }
         this.userFullScreen = !this.window.isFullScreen();
@@ -3069,7 +3071,12 @@ export class WindowManager implements Disposable {
     controller.window.on('enter-full-screen', moved);
     controller.window.on('leave-full-screen', moved);
     controller.window.on('query-session-end', () => this.options.onSessionEnd?.(false));
-    controller.window.on('session-end', () => this.options.onSessionEnd?.(true));
+    // Restart Manager asks the browser to close in the same way, as for an installer that
+    // replaces files that the browser uses, but the session of Windows goes on, and so does the
+    // browser, until it quits.
+    controller.window.on('session-end', ({ reasons }) => {
+      if (!reasons.includes('close-app')) this.options.onSessionEnd?.(true);
+    });
     const forget = (): void => {
       const index = this.focusOrder.indexOf(controller);
       if (index !== -1) this.focusOrder.splice(index, 1);

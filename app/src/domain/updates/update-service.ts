@@ -96,6 +96,12 @@ export interface UpdateHooks {
 export interface UpdateServiceOptions {
   readonly mode: UpdateMode;
   readonly installType: InstallType;
+  /**
+   * Whether people cannot write to the installation, which an update replaces, as on a Mac
+   * where IT installed the browser for every user: Squirrel would ask for the password of an
+   * administrator at every quit. The installation then gets its updates from IT.
+   */
+  readonly readOnly?: boolean;
   /** Whether the build carries update keys; without them, nothing can be verified. */
   readonly hasKeys: boolean;
   /** Minutes between automatic checks. */
@@ -157,7 +163,9 @@ export class UpdateService implements Disposable {
 
   private static initialState(options: UpdateServiceOptions): UpdateState {
     if (options.mode === 'off') return { kind: 'disabled', reason: 'policy' };
-    if (!updatesItself(options.installType)) return { kind: 'disabled', reason: 'install-type' };
+    if (!updatesItself(options.installType) || options.readOnly === true) {
+      return { kind: 'disabled', reason: 'install-type' };
+    }
     if (!options.hasKeys) return { kind: 'disabled', reason: 'no-keys' };
     return { kind: 'idle' };
   }

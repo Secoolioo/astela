@@ -14,7 +14,7 @@ export interface ShutdownDependencies {
   readonly logger: Logger;
   readonly clock: Clock;
   readonly settings: Pick<JsonFileSettingsStore, 'flush'>;
-  readonly sessions: Pick<JsonFileSessionStore, 'schedule' | 'flush' | 'markClean'>;
+  readonly sessions: Pick<JsonFileSessionStore, 'schedule' | 'flush' | 'markClean' | 'dispose'>;
   readonly windows: Pick<WindowManager, 'snapshot' | 'dispose'>;
   /**
    * The sessions of web pages used in this run, such as those of workspaces with cookies of
@@ -97,6 +97,10 @@ export async function shutDown(dependencies: ShutdownDependencies): Promise<void
     e.join(dependencies.data.settled(), 'data');
   });
   await lifecycle.shutdown('quit');
+  // The session of the quit stays as it is written: the windows that close now one by one would
+  // leave fewer and fewer of them in it, and the browser may still run for a while after, as
+  // while it hands an update over on macOS.
+  sessions.dispose();
   // A window that fails to close must not keep the browser from quitting.
   try {
     windows.dispose();

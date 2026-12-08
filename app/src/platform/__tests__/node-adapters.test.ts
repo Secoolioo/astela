@@ -448,6 +448,22 @@ describe('JsonFileSessionStore', () => {
     store.dispose();
   });
 
+  it('takes no session to write once disposed, as after the session of a quit', async () => {
+    const { JsonFileSessionStore } = await import('../node/session-store.ts');
+    const clock = new ManualClock();
+    const file = join(tempDir(), 'session.json');
+    const store = new JsonFileSessionStore(file, clock, 1000, 30_000);
+    store.schedule(travelled('Quit'));
+    await store.flush();
+    store.dispose();
+    // Windows that close after it, or open while the browser still waits to exit.
+    store.schedule(travelled('Closing'));
+    store.scheduleLater(() => travelled('Opened'));
+    clock.advance(30_000);
+    await store.flush();
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(travelled('Quit'));
+  });
+
   it.runIf(posix)('lets only the user read the marker of a running browser', async () => {
     const { JsonFileSessionStore } = await import('../node/session-store.ts');
     const file = join(tempDir(), 'session.json');

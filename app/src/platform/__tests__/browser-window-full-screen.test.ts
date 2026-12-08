@@ -356,6 +356,28 @@ describe('BrowserWindowController on macOS, in full screen', () => {
     expect(window.getBounds()).toEqual(original);
     expect(controller.fullScreen).toBe(false);
   });
+
+  it('ends the full screen of a page with the shortcut also in a window that people put in full screen, which leaves it too', () => {
+    const controller = new BrowserWindowController(options, { bounds: original });
+    const window = windowOf(controller);
+    // The green button, before the page takes the screen.
+    window.startEntering();
+    window.entered();
+    controller.tabs.open('https://example.com/');
+    const page = FakeView.made.at(-1)?.webContents;
+    page?.emit('enter-html-full-screen');
+    controller.execute('window.fullscreen');
+    // As in Chrome, the page is asked to leave full screen, and the window leaves it too.
+    expect(page?.scripts).toEqual(['document.exitFullscreen()']);
+    expect(window.calls).toEqual(['setFullScreen false']);
+    page?.emit('leave-html-full-screen');
+    window.startLeaving();
+    window.left();
+    vi.runAllTimers();
+    expect(window.calls).toEqual(['setFullScreen false']);
+    expect(window.getBounds()).toEqual(original);
+    expect(controller.fullScreen).toBe(false);
+  });
 });
 
 describe('BrowserWindowController on Linux and Windows, in full screen', () => {
@@ -387,5 +409,15 @@ describe('WindowManager, as Windows ends its session', () => {
     window.emit('query-session-end', { reasons: ['logoff'] });
     window.emit('session-end', { reasons: ['logoff'] });
     expect(ends).toEqual([false, true]);
+  });
+
+  it('does not end the session as Restart Manager asks the browser to close, as for an installer', () => {
+    const ends: boolean[] = [];
+    const manager = new WindowManager({ ...options, onSessionEnd: (ending) => ends.push(ending) });
+    const window = windowOf(manager.open());
+    window.emit('query-session-end', { reasons: ['close-app'] });
+    window.emit('session-end', { reasons: ['close-app'] });
+    // The browser writes what it keeps as asked, and stays marked as running.
+    expect(ends).toEqual([false]);
   });
 });

@@ -1,5 +1,6 @@
 import { app, net } from 'electron';
-import { join } from 'node:path';
+import { accessSync, constants } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Logger } from '../kernel/logging/logger.ts';
 import type { Clock } from '../kernel/time/clock.ts';
 import type { PolicyService } from '../domain/policy/policy-service.ts';
@@ -46,6 +47,28 @@ export interface UpdateDependencies {
  */
 export function startUpdates(deps: UpdateDependencies): UpdateController {
   return new UpdateController(deps.policies, () => createUpdateService(deps));
+}
+
+/**
+ * Whether people can replace the app of macOS that runs. Squirrel installs an update without
+ * the password of an administrator only when they can write to the app and to its folder,
+ * which they cannot where IT installed the browser for every user; the log then says so.
+ * @param exe - The executable of the browser, in `Contents/MacOS` of the app.
+ * @param logger - Logger.
+ */
+function canReplaceApp(exe: string, logger: Logger): boolean {
+  const bundle = join(exe, '..', '..', '..');
+  try {
+    accessSync(bundle, constants.W_OK);
+    accessSync(dirname(bundle), constants.W_OK);
+    return true;
+  } catch (error: unknown) {
+    logger.info('The browser does not update itself, as it cannot write to its app or its folder', {
+      app: bundle,
+      error: String(error),
+    });
+    return false;
+  }
 }
 
 /**
@@ -133,6 +156,7 @@ export function createUpdateService(deps: UpdateDependencies): UpdateService {
   const service = new UpdateService(lazyEngine, clock, logger.child('updates'), {
     mode,
     installType,
+    readOnly: installType === 'mac' && !canReplaceApp(app.getPath('exe'), logger),
     hasKeys: verifier.hasKeys,
     periodMinutes:
       policies.mandatoryValue(AutoUpdateCheckPeriodMinutes) ?? defaultCheckPeriodMinutes,
