@@ -287,7 +287,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ## ContentBlockerAllowedSites
 
-The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts.
+The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts, whatever their case and with or without a final dot.
 
 - Value: list of strings (each must be a host name; at most 10000 entries)
 - Levels: mandatory or recommended
@@ -1500,7 +1500,7 @@ The addresses that pages and frames may not open, as filters such as `example.co
 - Restart needed: no
 - Setting: none
 
-Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
+Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. On Windows and macOS, whose file systems tell no case apart, a path of a local file matches in any case, and on macOS also in the other Unicode form of its letters. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 
