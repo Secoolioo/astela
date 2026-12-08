@@ -40,7 +40,7 @@ Notes on the stores:
 
 ## Password vault
 
-The password vault is available from 0.1.0-beta.8 ([ADR 0074](../adr/0074-password-vault-with-a-key-from-the-system.md), which replaces the master password that this section planned for Linux):
+The password vault is available from 0.1.0-beta.8 ([ADR 0072](../adr/0072-password-vault-with-a-key-from-the-system.md), which replaces the master password that this section planned for Linux):
 
 - **Storage.** `vault.db` lies next to `profile.db` and belongs to the data service, which opens it with the first vault call (`app/src/platform/data/vault-db.ts`). It follows `profile.db`: numbered migrations, mode `0600` with its write-ahead log, a database of a newer version is refused, and `secure_delete` overwrites deleted rows. It holds the protected data key (`vault_key`) and one sealed row for each entry (`entries`), and nothing else; the data service never sees a secret.
 - **Encryption.** The browser process seals the whole entry, its origin, user name, password, note and times, as JSON with AES-256-GCM under the data key, with a new random 12-byte initialization vector for every write and the row id as additional authenticated data (`app/src/platform/passwords/vault-crypto.ts`). A changed byte, a wrong key or a row that was moved does not open.

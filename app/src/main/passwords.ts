@@ -97,7 +97,7 @@ function checked(fields: PasswordFields): PasswordFields | undefined {
  * because only it may use the key store: the data service sees nothing but sealed rows and
  * the protected key. Entries are opened on demand and not kept; the data key stays in memory
  * after its first use. Autofill and the question to save a password use `lookup`, `save` and
- * `markUsed` (ADR 0074).
+ * `markUsed` (ADR 0072).
  */
 export class PasswordVault {
   private readonly data: Pick<DataClient, 'call'>;

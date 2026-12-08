@@ -27,7 +27,7 @@ export const vaultSchemaVersion = migrations.length;
 /**
  * The password vault `vault.db`. It holds the data key in the form that the key store of the
  * system made of it, and each entry as one sealed blob; it never sees a secret, because the
- * browser process seals and opens the entries (ADR 0074).
+ * browser process seals and opens the entries (ADR 0072).
  * Like `profile.db`, it runs in the data service, is readable by the user alone with its
  * write-ahead log, and changes its schema by numbered migrations. Deleted rows are overwritten
  * in the file.
