@@ -28,6 +28,20 @@ function underFixedKey(wrapped: Uint8Array): boolean {
 }
 
 /**
+ * Protects a text with the key store of the system; on Linux, only a keyring counts.
+ * @param plain - The text.
+ * @throws If the key store cannot be used now, or Chromium took its fixed key on Linux.
+ */
+async function protect(plain: string): Promise<Uint8Array> {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+    throw new Error('Encryption is not available');
+  }
+  const wrapped = await safeStorage.encryptStringAsync(plain);
+  if (underFixedKey(wrapped)) throw new Error('No keyring protected the key');
+  return wrapped;
+}
+
+/**
  * The key store of the system, through the asynchronous calls of Electron's `safeStorage`: the
  * keychain on macOS, DPAPI on Windows and the keyring of the desktop on Linux. The synchronous
  * calls, which Electron deprecated, are never used.
@@ -35,18 +49,20 @@ function underFixedKey(wrapped: Uint8Array): boolean {
 export const systemKeyStore: KeyStore = {
   present: () =>
     process.platform !== 'linux' || keyrings.has(safeStorage.getSelectedStorageBackend()),
-  async wrap(plain) {
-    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-      throw new Error('Encryption is not available');
-    }
-    const wrapped = await safeStorage.encryptStringAsync(plain);
-    if (underFixedKey(wrapped)) throw new Error('No keyring protected the key');
-    return wrapped;
-  },
+  wrap: protect,
   async unwrap(wrapped) {
-    // A key that a keyring never protected is not used, also when it was stored before.
     if (underFixedKey(wrapped)) {
-      throw new VaultError('no-key-store', 'No keyring protects the stored key');
+      // A key that a keyring never protected is not used, also when it was stored before. While
+      // a keyring answers, it counts as a key that the key store does not open, as does the key
+      // of a profile from Windows or macOS, which has the same mark: only clearing the saved
+      // passwords helps then. While none answers, the keyring is what is missing. Protecting a
+      // text of no worth tells which it is.
+      try {
+        await protect('keyring');
+      } catch {
+        throw new VaultError('no-key-store', 'No keyring protects the stored key');
+      }
+      throw new Error('The keyring did not protect the stored key');
     }
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(wrapped));
     return { plain: result, again: shouldReEncrypt };

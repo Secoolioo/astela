@@ -22,6 +22,10 @@ const firefoxFile = join(import.meta.dirname, 'fixtures', 'passwords-firefox.csv
 const noKeyring =
   'Astela does not save passwords here, because no keyring protects them. Make sure that GNOME Keyring or KDE Wallet runs and is unlocked, and restart Astela. On a desktop that Astela does not recognize, such as Sway or i3, start it with --password-store=gnome-libsecret, or with --password-store=kwallet6 or kwallet5 for KDE Wallet.';
 
+/** What the page says while the key store does not open the key of the saved passwords. */
+const unreadable =
+  'The saved passwords cannot be opened now, because the key store of your system does not open their key. Unlock it or allow Astela to use it, and open this page again. If the key is lost, as after a move to another computer, clear them with Clear browsing data, All time and Saved passwords; then Astela saves passwords again.';
+
 /** The backend of the key store that the browser reports; the test machine has none. */
 type Keyring = 'gnome_libsecret' | 'basic_text';
 
@@ -454,7 +458,7 @@ test('saves no passwords where a keyring answers by its name alone, and Chromium
   }
 });
 
-test('opens no saved passwords whose stored key has the fixed key of Chromium alone, and says why', async () => {
+test('opens no saved passwords whose stored key has the fixed key of Chromium alone, and says why, with a keyring and without', async () => {
   test.skip(process.platform !== 'linux', 'Windows and macOS mark the key of the system v10');
   const first = await start('gnome_libsecret');
   const profile = first.profile;
@@ -474,7 +478,31 @@ test('opens no saved passwords whose stored key has the fixed key of Chromium al
       await expect(rows(again)).toHaveCount(0);
       await expect(again.getByRole('button', { name: 'Import…' })).toHaveCount(0);
     } finally {
-      await second.close();
+      await second.close({ keepProfile: true });
+    }
+    // The keyring runs now, as the page asked. It does not open the key, as it does not open the
+    // key of a profile from Windows or macOS, which has the same mark, so the page names the way
+    // out; after it, a new key that the keyring protects takes the place of the old one.
+    const third = await start('gnome_libsecret', { profile });
+    try {
+      const keyring = await openSettings(third);
+      await expect(keyring.getByRole('status').filter({ hasText: 'cannot be opened' })).toHaveText(
+        unreadable,
+      );
+      await keyring.getByRole('button', { name: 'Clear…' }).click();
+      const dialog = keyring.getByRole('dialog', { name: 'Clear browsing data' });
+      await dialog.getByLabel('Time range').selectOption('all');
+      await dialog.getByRole('checkbox', { name: 'Saved passwords' }).check();
+      await dialog.getByRole('button', { name: 'Clear data' }).click();
+      await expect(keyring.getByRole('status').filter({ hasText: 'cleared' })).toHaveText(
+        'The browsing data is cleared.',
+      );
+      await keyring.reload();
+      await pickFile(third, firefoxFile);
+      await keyring.getByRole('button', { name: 'Import…' }).click();
+      await expect(rows(keyring)).toHaveCount(2);
+    } finally {
+      await third.close();
     }
   } finally {
     rmSync(profile, { recursive: true, force: true });
@@ -495,7 +523,7 @@ test('lets the saved passwords go when the key store no longer opens their key, 
     try {
       const moved = await openSettings(second);
       await expect(moved.getByRole('status').filter({ hasText: 'cannot be opened' })).toHaveText(
-        'The saved passwords cannot be opened now, because the key store of your system does not open their key. Unlock it or allow Astela to use it, and open this page again. If the key is lost, as after a move to another computer, clear them with Clear browsing data, All time and Saved passwords; then Astela saves passwords again.',
+        unreadable,
       );
       const cookies = (): Promise<number> =>
         second.main.evaluate(async ({ session }) => {

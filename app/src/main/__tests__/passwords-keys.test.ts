@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { VaultError } from '../passwords.ts';
+import { VaultDatabase } from '../../platform/data/vault-db.ts';
+import type { DataClient } from '../../platform/electron/data-service-client.ts';
+import { PasswordVault, VaultError } from '../passwords.ts';
 
 /** What `safeStorage` of the test makes of a text: the tag of the key, then the text. */
 const storage = vi.hoisted(() => ({
@@ -54,6 +56,35 @@ describe('systemKeyStore', () => {
     await expect(refused).rejects.toBeInstanceOf(VaultError);
     await expect(refused).rejects.toMatchObject({ kind: 'no-key-store' });
     expect(storage.decrypted).toEqual([]);
+  });
+
+  it('says that a keyring which answers does not open a stored key marked v10, as one from Windows or macOS, and lets it go with the passwords', async () => {
+    runOn('linux');
+    const { systemKeyStore } = await import('../passwords-keys.ts');
+    const db = new VaultDatabase(':memory:');
+    const data = {
+      call: (method: string, ...params: unknown[]) =>
+        Promise.resolve(Reflect.apply(Reflect.get(db, method) as () => unknown, db, params)),
+    } as unknown as DataClient;
+    const vault = (): PasswordVault => new PasswordVault(data, systemKeyStore);
+    const regular = { privateWindow: false };
+    const site = { origin: 'https://example.com', username: 'ana', password: 'pw1', note: '' };
+    await vault().save(site, regular);
+    // The profile comes from Windows or macOS, whose key stores mark their keys v10 as well.
+    db.vaultStoreKey(Buffer.from('v10key'), true);
+    // The keyring answers, so starting it does not help: the key is one that it does not open.
+    await expect(vault().all()).rejects.toMatchObject({ kind: 'unreadable' });
+    // Without a keyring that answers, the keyring is what is missing.
+    storage.tag = 'v10';
+    await expect(vault().all()).rejects.toMatchObject({ kind: 'no-key-store' });
+    // Clearing all passwords lets a new key that the keyring protects take its place.
+    storage.tag = 'v11';
+    const cleared = vault();
+    expect(await cleared.clearSince(0, regular)).toBe(true);
+    expect(await cleared.save(site, regular)).toMatchObject({ outcome: 'added' });
+    expect(Buffer.from(db.vaultKey() ?? []).toString('latin1')).toMatch(/^v11/);
+    // The key marked v10 was never opened.
+    expect(storage.decrypted.filter((text) => text.startsWith('v10'))).toEqual([]);
   });
 
   it('takes keys marked v10 on Windows and macOS, whose key stores mark their keys so', async () => {
