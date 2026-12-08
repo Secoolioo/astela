@@ -93,7 +93,7 @@ Electron fuses will be set through electron-builder's `electronFuses` option and
 Chromium's HTTPS upgrades are not available in Electron (as of October 2026), so Astela implements HTTPS-First itself (from 0.1.0-beta.5):
 
 - After the addresses that the policies `URLBlocklist` and `URLAllowlist` block, which the pipeline asks first ([enterprise](enterprise.md#implementation-status)), the `RequestPipeline` sends a page's navigation to an `http://` address to its `https://` address. It changes only main frames; Chromium itself upgrades mixed content in pages.
-- When the secure address does not load, or redirects back to the insecure one, the tab shows a warning in place of the page. **Continue** allows the host's insecure address for the rest of the session, in the session of that page only, so private windows keep their own exceptions, until people choose **Use a secure connection again** in site information (`HttpsFirst.revoke`, [ADR 0059](../adr/0059-site-information-with-checked-certificates.md)).
+- When the secure address does not load, or redirects back to the insecure one, the tab shows a warning in place of the page. **Continue** allows the host's insecure address for the rest of the session, in the session of that page only, so private windows keep their own exceptions, until people choose **Use a secure connection again** in site information (`HttpsFirst.revoke`, [ADR 0059](../adr/0059-site-information-with-checked-certificates.md)). From 0.1.0-beta.8, every redirect of the secure address has 10 s of its own to answer, also one to another host, and a page that shows ends the wait (`HttpsFirst.committed`), also one that a service worker of the site answered without a request that the pipeline sees, so such a page is never stopped.
 - Addresses with a port, IP addresses, names without a dot and names of local networks (`.local`, `.localhost`, `.internal`, `.lan`, `.home.arpa`, `.test`, `.example`, `.invalid`) keep their address, as do the hosts of the `HttpAllowlist` policy.
 - HTTPS-First is on by default; the setting `privacy.httpsFirst` and the `HttpsOnlyMode` policy turn it off.
 
@@ -113,7 +113,7 @@ What the request pipeline cannot do for icons: the network stack follows the red
 
 ### DNS over HTTPS
 
-Contrary to its documentation, Electron starts with DNS over HTTPS turned off (as of October 2026). Astela therefore calls `configureHostResolver` itself when it starts and whenever the settings change (from 0.1.0-beta.5):
+Contrary to its documentation, Electron starts with DNS over HTTPS turned off (as of October 2026). Astela therefore calls `configureHostResolver` itself when it starts and whenever the settings change (from 0.1.0-beta.5), and from 0.1.0-beta.8 also when Chromium starts its network service again, as after a crash, as a new service starts with Electron's defaults; it calls once more a second later, for a service that starts only once the browser noticed that the old one is gone:
 
 - Default: `automatic` mode without a list, so Chromium uses DNS over HTTPS where the system's provider offers it and falls back to plain DNS elsewhere.
 - The setting `network.secureDns` and the `DnsOverHttpsMode` policy switch to `off` or `secure`; `network.secureDnsTemplates` and `DnsOverHttpsTemplates` name the services (see [enterprise](enterprise.md)). `secure` without a service falls back to `automatic`, so names never stop resolving for want of a service.

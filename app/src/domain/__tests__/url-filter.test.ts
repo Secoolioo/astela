@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 import {
+  localFileForm,
   parseUrlFilter,
   URLAllowlist,
   URLBlocklist,
@@ -11,6 +12,11 @@ import {
 /** Whether the lists block an address. */
 function blocked(blocklist: readonly string[], allowlist: readonly string[], url: string): boolean {
   return urlFilters(blocklist, allowlist).filter.blocks(url);
+}
+
+/** Whether the filters block an address, with the paths of local files as a system compares them. */
+function on(platform: string, blocklist: string[], allowlist: string[], url: string): boolean {
+  return urlFilters(blocklist, allowlist, undefined, localFileForm(platform)).filter.blocks(url);
 }
 
 describe('urlFilters', () => {
@@ -109,6 +115,29 @@ describe('urlFilters', () => {
     expect(parseUrlFilter('file:///c:\\Users\\Me', false)?.path).toBe('/C:/Users/Me');
     // A server of the path does not count.
     expect(parseUrlFilter('file://server/share/', false)?.path).toBe('/share/');
+  });
+
+  it('compares the paths of local files as the file systems of each system tell them apart', () => {
+    // Windows and macOS ignore case, Linux does not.
+    const filter = ['file:///Users/Bob/Private'];
+    expect(on('win32', ['file:///C:/Users/Bob/'], [], 'file:///C:/users/bob/a.txt')).toBe(true);
+    expect(on('darwin', filter, [], 'file:///users/bob/private/a.txt')).toBe(true);
+    expect(on('linux', filter, [], 'file:///users/bob/private/a.txt')).toBe(false);
+    expect(on('linux', filter, [], 'file:///Users/Bob/Private/a.txt')).toBe(true);
+    // macOS may give a folder its decomposed name: e and a combining accent for é.
+    const decomposed = 'file:///Users/cafe%CC%81/a.txt';
+    expect(on('darwin', ['file:///Users/café/'], [], decomposed)).toBe(true);
+    expect(on('darwin', ['file:///Users/caf%C3%A9/'], [], decomposed)).toBe(true);
+    expect(on('linux', ['file:///Users/café/'], [], decomposed)).toBe(false);
+    // An exception of the allowlist compares the same way.
+    expect(
+      on('darwin', ['file://*'], ['file:///Users/Bob/Public'], 'file:///users/bob/public/a'),
+    ).toBe(false);
+    expect(
+      on('linux', ['file://*'], ['file:///Users/Bob/Public'], 'file:///users/bob/public/a'),
+    ).toBe(true);
+    // A `%` that starts no escape compares as written.
+    expect(on('win32', ['file:///C:/100%/'], [], 'file:///C:/100%/a.txt')).toBe(true);
   });
 
   it('lets the allowlist make exceptions', () => {

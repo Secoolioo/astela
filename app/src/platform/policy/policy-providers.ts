@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import type {
@@ -25,10 +25,12 @@ export interface RunResult {
 export interface PolicyIo {
   /** Runs a program without blocking. Never rejects. */
   runAsync(command: string, args: readonly string[]): Promise<RunResult>;
-  /** Reads a file, or returns `undefined` if it does not exist. */
+  /** Reads a file, or returns `undefined` if it does not exist or cannot be read. */
   readFile(path: string): Uint8Array | undefined;
-  /** Lists a directory, or returns `undefined` if it does not exist. */
+  /** Lists a directory, or returns `undefined` if it does not exist or cannot be read. */
   listDir(path: string): string[] | undefined;
+  /** Whether a file, a folder or a link exists at a path, also a link whose target is gone. */
+  exists(path: string): boolean;
   /** Returns a path for a temporary file. */
   tempFile(name: string): string;
   /** Deletes a file if it exists. */
@@ -62,6 +64,14 @@ export const nodePolicyIo: PolicyIo = {
       return readdirSync(path);
     } catch {
       return undefined;
+    }
+  },
+  exists(path) {
+    try {
+      lstatSync(path);
+      return true;
+    } catch {
+      return false;
     }
   },
   tempFile(name) {
@@ -109,7 +119,11 @@ export class WindowsRegistryPolicyProvider implements PolicyProvider {
             const run = await this.io.runAsync(windowsProgram('reg'), this.exportArgs(hive, file));
             return this.read(parser, hive, scope, file, run);
           } finally {
-            this.io.remove(file);
+            try {
+              this.io.remove(file);
+            } catch {
+              // A virus scanner may hold the export for a moment; the next export overwrites it.
+            }
           }
         }),
       ),
@@ -127,15 +141,23 @@ export class WindowsRegistryPolicyProvider implements PolicyProvider {
     file: string,
     run: RunResult,
   ): PolicyReadResult {
-    // Exit code 1 means that the key does not exist, which is the normal case.
-    if (run.status !== 0) {
+    // Exit code 1 means that the key does not exist, which is the normal case. A program that
+    // failed otherwise, ran out of time or could not start read nothing, so the hive keeps its
+    // values.
+    if (run.status === 1) {
       return { values: [], errors: [] };
+    }
+    if (run.status !== 0) {
+      return {
+        values: [],
+        errors: [{ source: hive, message: 'reg.exe could not export the key', unread: true }],
+      };
     }
     const bytes = this.io.readFile(file);
     if (bytes === undefined) {
       return {
         values: [],
-        errors: [{ source: hive, message: 'The registry export was not written' }],
+        errors: [{ source: hive, message: 'The registry export was not written', unread: true }],
       };
     }
     const text = new TextDecoder('utf-16le').decode(bytes);
@@ -195,7 +217,7 @@ export class MacManagedPreferencesPolicyProvider implements PolicyProvider {
       [`/Library/Managed Preferences/${this.bundleId}.plist`, 'machine'],
       [`/Library/Managed Preferences/${this.userName}/${this.bundleId}.plist`, 'user'],
     ];
-    return files.filter(([path]) => this.io.readFile(path) !== undefined);
+    return files.filter(([path]) => this.io.exists(path));
   }
 
   private read(
@@ -205,7 +227,10 @@ export class MacManagedPreferencesPolicyProvider implements PolicyProvider {
     run: RunResult,
   ): PolicyReadResult {
     if (run.status !== 0) {
-      return { values: [], errors: [{ source: path, message: 'plutil could not read the file' }] };
+      return {
+        values: [],
+        errors: [{ source: path, message: 'plutil could not read the file', unread: true }],
+      };
     }
     try {
       const root = parsePlist(run.stdout);
@@ -218,7 +243,9 @@ export class MacManagedPreferencesPolicyProvider implements PolicyProvider {
       ) {
         return {
           values: [],
-          errors: [{ source: path, message: 'The property list is not a dictionary' }],
+          errors: [
+            { source: path, message: 'The property list is not a dictionary', unread: true },
+          ],
         };
       }
       return {
@@ -232,7 +259,7 @@ export class MacManagedPreferencesPolicyProvider implements PolicyProvider {
         errors: [],
       };
     } catch (error) {
-      return { values: [], errors: [{ source: path, message: String(error) }] };
+      return { values: [], errors: [{ source: path, message: String(error), unread: true }] };
     }
   }
 }
@@ -274,26 +301,29 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
       // Linux paths, also when the tests run on Windows.
       const dir = posix.join(this.directory, folder);
       const merged = new Map<string, RawPolicyValue>();
-      for (const file of (this.io.listDir(dir) ?? [])
-        .filter((f) => f.endsWith('.json'))
-        .toSorted()) {
+      const names = this.io.listDir(dir);
+      // A folder that exists but cannot be read keeps the values of its files.
+      if (names === undefined && this.io.exists(dir)) {
+        errors.push({ source: dir, message: 'The folder could not be read', unread: true });
+      }
+      for (const file of (names ?? []).filter((f) => f.endsWith('.json')).toSorted()) {
         const path = posix.join(dir, file);
         const bytes = this.io.readFile(path);
         if (bytes === undefined) {
-          errors.push({ source: path, message: 'The file could not be read' });
+          errors.push({ source: path, message: 'The file could not be read', unread: true });
           continue;
         }
         try {
           const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
           if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-            errors.push({ source: path, message: 'Expected a JSON object' });
+            errors.push({ source: path, message: 'Expected a JSON object', unread: true });
             continue;
           }
           for (const [name, value] of Object.entries(parsed)) {
             merged.set(name, { name, value, level, scope: 'machine', source: path });
           }
         } catch (error) {
-          errors.push({ source: path, message: invalidJson(error) });
+          errors.push({ source: path, message: invalidJson(error), unread: true });
         }
       }
       values.push(...merged.values());

@@ -474,7 +474,10 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     if (!options.isWebSession(contents.session)) return;
     contents.on('enter-html-full-screen', () => noticeOf(contents, 'fullScreen'));
     contents.on('media-started-playing', () => played.add(contents));
-    contents.on('did-navigate', () => played.delete(contents));
+    contents.on('did-navigate', () => {
+      played.delete(contents);
+      httpsFirst.committed(contents);
+    });
   };
   for (const contents of webContents.getAllWebContents()) watchPage(contents);
   options.app.on('web-contents-created', (_event, contents) => watchPage(contents));

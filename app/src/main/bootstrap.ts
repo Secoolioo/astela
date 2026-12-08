@@ -1097,6 +1097,14 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     }
   };
   applySecureDns();
+  // Chromium starts its network service again after it went away, as after a crash, with the
+  // defaults of Electron. The options go to the new service, also when it starts only once the
+  // browser notices that the old one is gone.
+  app.on('child-process-gone', (_event, details) => {
+    if (details.serviceName !== 'network.mojom.NetworkService') return;
+    applySecureDns();
+    setTimeout(applySecureDns, 1000);
+  });
   settings.onDidChange(({ keys }) => {
     if (keys.includes(SecureDnsSetting.key) || keys.includes(SecureDnsTemplatesSetting.key)) {
       applySecureDns();
@@ -1340,9 +1348,17 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     showMenuBar();
   });
   // So do the policies of private windows and the developer tools, at a refresh of the policies.
+  // A policy that no longer lets people continue past the warning of a certificate refuses the
+  // certificates accepted before at once: an open connection keeps its certificate, so it closes.
+  let certificateOverride = policies.mandatoryValue(SSLErrorOverrideAllowed) !== false;
   policies.onDidChange(() => {
     shortcuts = shortcutsNow();
     showMenuBar();
+    const override = policies.mandatoryValue(SSLErrorOverrideAllowed) !== false;
+    if (certificateOverride && !override) {
+      for (const s of webSessions) void s.closeAllConnections().catch(() => undefined);
+    }
+    certificateOverride = override;
   });
 
   // Everything that is not needed for the first window loads after its shell, such as the

@@ -10,7 +10,7 @@ The shield next to the menu button shows how many requests the blocker stopped o
 
 If the filter data of the installation is missing or damaged, the blocker blocks nothing: the shield turns red, and the settings page says so. Reinstalling Astela repairs it.
 
-Under [Settings](settings.md) → Privacy, **Hide cookie notices** and **Hide annoyances** add the lists that uBlock Origin offers against cookie notices and against newsletter boxes, chat and social widgets, notifications and other annoyances; both are off by default and apply from the next page you load. **Sites without blocking** lists the sites on which the blocker is off: remove one there, or add one by its name or address.
+Under [Settings](settings.md) → Privacy, **Hide cookie notices** and **Hide annoyances** add the lists that uBlock Origin offers against cookie notices and against newsletter boxes, chat and social widgets, notifications and other annoyances; both are off by default and apply from the next page you load. **Sites without blocking** lists the sites on which the blocker is off: remove one there, or add one by its name or address. From 0.1.0-beta.8, an entry counts whatever its case and with or without a final dot, also one from a settings file, an import or your organization.
 
 To turn the blocker off everywhere, open [Settings](settings.md) → Privacy and switch off **Block ads and trackers**. Organizations can set it with the policy `ContentBlockerEnabled`, and from 0.1.0-beta.7 the sites without blocking with the policy `ContentBlockerAllowedSites`: then the list on the settings page, the switch of the shield and of site information and an import of settings cannot change it.
 

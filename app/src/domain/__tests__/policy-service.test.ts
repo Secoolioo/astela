@@ -284,19 +284,57 @@ describe('PolicyService', () => {
     expect(listener.mock.calls).toEqual([[['UpdatePolicy']], [['UpdatePolicy']]]);
   });
 
-  it('falls back to the cache when sources fail and logs read errors', async () => {
+  it('keeps the values of an unread source from the cache after a start, and logs read errors', async () => {
     const stored: RawPolicyValue[] = [value('UpdatePolicy', 0)];
     const write = vi.fn();
     const cache: PolicyCache = { read: () => stored, write };
     const { policies, provider, sink } = service(cache);
-    provider.result = { values: [], errors: [{ source: 'registry', message: 'denied' }] };
+    const denied = { source: 'machine:mandatory', message: 'denied', unread: true };
+    provider.result = { values: [], errors: [denied] };
     await policies.refresh();
     expect(policies.getMandatory('UpdatePolicy')?.value).toBe(0);
-    expect(policies.readErrors()).toEqual([{ source: 'registry', message: 'denied' }]);
+    expect(write).toHaveBeenLastCalledWith([value('UpdatePolicy', 0)]);
+    expect(policies.readErrors()).toEqual([denied]);
     expect(sink.records.map((r) => r.message)).toContain('Policy source could not be read');
     provider.result = { values: [value('UpdatePolicy', 2)], errors: [] };
     await policies.refresh();
     expect(write).toHaveBeenCalledWith([value('UpdatePolicy', 2)]);
+    policies.dispose();
+  });
+
+  it('keeps the values of a source that cannot be read while the others change', async () => {
+    const { policies, provider } = service();
+    const recommended = value('HomepageLocation', 'https://a.example/', 'recommended');
+    provider.result = { values: [value('UpdatePolicy', 0), recommended], errors: [] };
+    await policies.refresh();
+    // The source of the recommended values cannot be read; the mandatory one changes.
+    provider.result = {
+      values: [value('UpdatePolicy', 2)],
+      errors: [{ source: 'machine:recommended', message: 'denied', unread: true }],
+    };
+    await policies.refresh();
+    expect(policies.getMandatory('UpdatePolicy')?.value).toBe(2);
+    expect(policies.getRecommended('HomepageLocation')?.value).toBe('https://a.example/');
+    // Read again, a source without the value no longer sets it.
+    provider.result = { values: [value('UpdatePolicy', 2)], errors: [] };
+    await policies.refresh();
+    expect(policies.getRecommended('HomepageLocation')).toBeUndefined();
+    policies.dispose();
+  });
+
+  it('drops a value whose source was read, even when another value of it was invalid', async () => {
+    const write = vi.fn();
+    const cache: PolicyCache = { read: () => [value('UpdatePolicy', 0)], write };
+    const { policies, provider } = service(cache);
+    policies.applyCached();
+    // An error about a single value, such as one of an unsupported registry type.
+    provider.result = {
+      values: [],
+      errors: [{ source: 'machine:mandatory', message: 'Value X has an unsupported type' }],
+    };
+    await policies.refresh();
+    expect(policies.getMandatory('UpdatePolicy')).toBeUndefined();
+    expect(write).toHaveBeenLastCalledWith([]);
     policies.dispose();
   });
 
@@ -321,9 +359,13 @@ describe('PolicyService', () => {
     policies.applyCached();
     expect(policies.getMandatory('UpdateURL')).toBeUndefined();
     expect(policies.getMandatory('UpdatePolicy')?.value).toBe(0);
-    provider.result = { values: [], errors: [{ source: 'registry', message: 'denied' }] };
+    provider.result = {
+      values: [],
+      errors: [{ source: 'machine:mandatory', message: 'denied', unread: true }],
+    };
     await policies.refresh();
     expect(policies.getMandatory('UpdateURL')).toBeUndefined();
+    expect(policies.getMandatory('UpdatePolicy')?.value).toBe(0);
     provider.result = {
       values: [value('UpdatePolicy', 2), value('UpdateURL', 'https://mirror.example/')],
       errors: [],

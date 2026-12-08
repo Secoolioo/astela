@@ -50,9 +50,9 @@ async function rowsOf(shell: Page): Promise<unknown> {
 
 /**
  * What stays of rows that hide: an edge of 4 px on macOS, and on Windows and Linux, where the
- * browser draws the title bar, the title row of the height of the one row, 40 px.
+ * browser draws the title bar, the title row of the height of the one row, 44 px.
  */
-const hidden = { shown: false, rest: mac ? 'edge' : 'title', height: mac ? 4 : 40 } as const;
+const hidden = { shown: false, rest: mac ? 'edge' : 'title', height: mac ? 4 : 44 } as const;
 
 /**
  * Where the shell of the first window lies among the views of the window, and its bounds:
@@ -196,36 +196,36 @@ test('puts the address bar into the row of the tabs and fits the page and the wi
         };
       });
     await expect.poll(row).toEqual({
-      tabs: { top: 0, height: 40 },
-      nav: { top: 0, height: 40 },
+      tabs: { top: 0, height: 44 },
+      nav: { top: 0, height: 44 },
       first: 'nav',
       afterNewTab: 'Menu',
       menuInNav: false,
     });
     const pageTop = async (prefix: string): Promise<number | undefined> =>
       (await tabViews(browser)).find((view) => view.url.startsWith(prefix))?.bounds.y;
-    await expect.poll(() => pageTop('app://newtab')).toBe(40);
-    if (mac) await expect.poll(buttons).toEqual({ x: 14, y: 13 });
-    else await expect.poll(drawnHeight).toBe(40);
-    // At the compact density, the row and everything with it is 32 px high.
+    await expect.poll(() => pageTop('app://newtab')).toBe(44);
+    if (mac) await expect.poll(buttons).toEqual({ x: 14, y: 15 });
+    else await expect.poll(drawnHeight).toBe(44);
+    // At the compact density, the row and everything with it is 36 px high.
     const settings = await openSetting(browser, 'appearance.density');
     await settings
       .getByRole('radiogroup', { name: 'Density' })
       .getByRole('radio', { name: 'Compact' })
       .check();
     await expect.poll(row).toEqual({
-      tabs: { top: 0, height: 32 },
-      nav: { top: 0, height: 32 },
+      tabs: { top: 0, height: 36 },
+      nav: { top: 0, height: 36 },
       first: 'nav',
       afterNewTab: 'Menu',
       menuInNav: false,
     });
-    await expect.poll(() => pageTop('app://settings')).toBe(32);
+    await expect.poll(() => pageTop('app://settings')).toBe(36);
     if (mac) {
-      await expect.poll(buttons).toEqual({ x: 14, y: 9 });
+      await expect.poll(buttons).toEqual({ x: 14, y: 11 });
     } else {
-      await expect.poll(overlay).toEqual({ color: '#f5f7f9', symbolColor: '#1f2329', height: 32 });
-      await expect.poll(drawnHeight).toBe(32);
+      await expect.poll(overlay).toEqual({ color: '#f5f7f9', symbolColor: '#1f2329', height: 36 });
+      await expect.poll(drawnHeight).toBe(36);
     }
     // With the tabs at a side, the toolbar keeps its row, and its setting says why.
     await settings
@@ -315,9 +315,9 @@ test('keeps the tabs, their buttons and the toolbar clear of each other and of t
       }
       // Both rows are as high as the one row, and the page starts below them.
       await resize(480);
-      await expect.poll(() => pageTop(name)).toBe(80);
+      await expect.poll(() => pageTop(name)).toBe(88);
       await resize(1000);
-      await expect.poll(() => pageTop(name)).toBe(40);
+      await expect.poll(() => pageTop(name)).toBe(44);
     }
   } finally {
     await browser.close();
@@ -712,7 +712,7 @@ test('never hides the rows of a popup window', async () => {
           (await tabViews(browser, popupId)).find((view) => view.url.endsWith('/opened.html'))
             ?.bounds.y,
       )
-      .toBe(41);
+      .toBe(45);
     // The rows of the window that opened it still hide.
     expect((await shellState(browser.shell)).layout.hiding).not.toBe(null);
   } finally {
