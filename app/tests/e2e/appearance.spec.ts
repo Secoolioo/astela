@@ -525,8 +525,9 @@ test('outlines the address field and the active tab, and draws larger icons, als
         getComputedStyle(document.documentElement).getPropertyValue('--text-2').trim(),
       ),
     ).toBe('oklch(82% 0 0)');
-    // The icons of the toolbar are 18 px, at every density.
-    const icon = browser.shell.getByRole('button', { name: 'Reload' }).locator('svg');
+    // The icons of the toolbar are 18 px, at every density. The menu button is there also
+    // while the first page loads, when Stop takes the place of Reload.
+    const icon = browser.shell.getByRole('button', { name: 'Menu' }).locator('svg');
     expect(await icon.evaluate((found) => getComputedStyle(found).width)).toBe('18px');
   } finally {
     await browser.close();
