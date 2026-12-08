@@ -37,6 +37,11 @@ export interface RawPolicyValue {
 export interface PolicyReadError {
   readonly source: string;
   readonly message: string;
+  /**
+   * The whole source could not be read, such as a file without access, so the values that it
+   * had before stay in effect; otherwise the error concerns a single value.
+   */
+  readonly unread?: boolean;
 }
 
 /** Everything a provider read in one pass. */

@@ -100,6 +100,40 @@ test('reads the policies again when a window gets the focus', async () => {
   }
 });
 
+test('keeps the policies of a file that can no longer be read, while the other files apply', async () => {
+  // A test may change the policies of the system only on a CI runner, which is thrown away.
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  test.skip(process.platform !== 'linux', 'Uses the policy folder of Linux');
+  const folder = `/etc/${brand.slug}/policies/managed`;
+  const other = `${folder}/e2e-unread-a.json`;
+  const unread = `${folder}/e2e-unread-b.json`;
+  asAdministrator('mkdir', ['-p', folder]);
+  asAdministrator('tee', [other], '{ "SleepingTabsEnabled": false }\n');
+  asAdministrator('tee', [unread], '{ "BookmarkBarEnabled": true }\n');
+  const browser = await launch();
+  try {
+    await expect.poll(async () => (await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+    // The file becomes a link whose target is gone; the other file still reads.
+    asAdministrator('ln', ['-sfn', `${folder}/e2e-unread-gone.json`, unread]);
+    await browser.main.evaluate(({ BaseWindow }) => {
+      BaseWindow.getAllWindows()[0]?.emit('focus');
+    });
+    await expect
+      .poll(() =>
+        logRecords(browser.profile).some(
+          (record) =>
+            record.message === 'Policy source could not be read' &&
+            record.fields?.['source'] === unread,
+        ),
+      )
+      .toBe(true);
+    expect((await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+  } finally {
+    asAdministrator('rm', ['-f', other, unread]);
+    await browser.close();
+  }
+});
+
 /** Policies that a test sets, by name, as an administrator does. */
 type PolicyValues = Readonly<Record<string, boolean | number | string>>;
 

@@ -38,11 +38,11 @@ All colors are defined in OKLCH. The palette consists of:
 
 The accent and the second color come from the logo ([ADR 0049](../adr/0049-logo-and-colors-of-the-brand.md)): the violet `oklch(55% 0.24 290)` in light mode and `oklch(72% 0.157 290)` in dark mode, and the blue `oklch(55% 0.18 265)` and `oklch(72% 0.145 265)` for progress. Hover, pressed and disabled states are not defined by hand; the theme engine derives them in OKLCH from the base tokens.
 
-The surfaces of each mode rise from the window (`--surface-0`) to the panels and the toolbar (`--surface-1`), the fields (`--surface-2`) and the color under the pointer (`--surface-hover`); the lines (`--border-1`) lie above them. In dark mode, every built-in theme but True Dark steps evenly, by 3.5 % lightness ([ADR 0051](../adr/0051-calmer-dark-mode-mixed-from-the-palette.md)). Two more tokens are mixed from the palette in `tokens.css` with `color-mix()`, so every theme, the custom one included, has them:
+The surfaces of each mode rise from the window (`--surface-0`) to the panels and the toolbar (`--surface-1`), the fields (`--surface-2`) and the color under the pointer (`--surface-hover`); the lines (`--border-1`) lie above them. In dark mode, every built-in theme but True Dark steps evenly, by 3.5 % lightness ([ADR 0051](../adr/0051-calmer-dark-mode-mixed-from-the-palette.md)), and its lines lie 9.5 to 10 % above the color under the pointer ([ADR 0067](../adr/0067-a-larger-clearer-interface.md)). Two more tokens are mixed from the palette in `tokens.css` with `color-mix()`, so every theme, the custom one included, has them:
 
 | Token              | Light mode    | Dark mode and private windows                       | Used for                                                                                 |
 | ------------------ | ------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `--line-1`         | `--border-1`  | `--border-1` at 60 %, over the surface below it     | Lines that separate areas, and the outlines of panels, popovers, suggestions and dialogs |
+| `--line-1`         | `--border-1`  | `--border-1` at 80 %, over the surface below it     | Lines that separate areas, and the outlines of panels, popovers, suggestions and dialogs |
 | `--surface-raised` | `--surface-1` | Half a step between `--surface-1` and `--surface-2` | Popovers, suggestions and dialogs, which float above the panels                          |
 
 The outlines of controls, such as fields, buttons, segmented controls and cards that are chosen like radio buttons, keep `--border-1`. In a list on the raised surface, such as the address suggestions and the results of the command palette, the row that the arrow keys mark carries a bar in the accent at its start, above `--surface-hover`, as the step between the two surfaces stays far below 3:1; with forced colors, the bar has the system's highlight color, and the marked row of the palette, whose focus stays in its field, also gets a 2 px outline in it. Pictures that show the colors of both modes at once, such as the window previews of the setup guide, take Astela's palette from `builtInThemes` and the opacity of the line from `lineOpacity` in `app/src/shared/themes.ts`. The danger color is `oklch(52% 0.19 25)` in light mode and `oklch(72% 0.15 25)` in dark mode (`statusColors` in `app/src/shared/themes.ts`).
@@ -58,15 +58,15 @@ The built-in themes, Astela, Paper, Forest, Ocean, Slate and True Dark, each wit
 
 ## Density
 
-Astela offers three density levels. Density is a setting; it sets the heights of the toolbar, the tabs, the controls and the rows of lists, and the steps of spacing, in the shell, the overlay and the browser's own pages ([ADR 0042](../adr/0042-density-and-text-size-scale-the-whole-interface.md)).
+Astela offers three density levels. Density is a setting; it sets the heights of the toolbar, the tabs, the controls and the rows of lists, and the steps of spacing, in the shell, the overlay and the browser's own pages ([ADR 0042](../adr/0042-density-and-text-size-scale-the-whole-interface.md), sizes from [ADR 0067](../adr/0067-a-larger-clearer-interface.md)).
 
 | Density     | Toolbar | Tab   | Controls (small, regular, large) | Row   | Spacing steps `--space-1` to `--space-7` |
 | ----------- | ------- | ----- | -------------------------------- | ----- | ---------------------------------------- |
-| Compact     | 32 px   | 28 px | 24, 24, 28 px                    | 40 px | 2, 4, 8, 12, 16, 24, 32 px               |
-| Normal      | 40 px   | 32 px | 24, 28, 32 px                    | 48 px | 4, 8, 12, 16, 24, 32, 48 px              |
-| Comfortable | 48 px   | 40 px | 28, 32, 40 px                    | 56 px | 4, 12, 16, 20, 32, 40, 56 px             |
+| Compact     | 36 px   | 32 px | 24, 28, 32 px                    | 44 px | 4, 6, 8, 12, 16, 24, 32 px               |
+| Normal      | 44 px   | 36 px | 28, 32, 36 px                    | 52 px | 4, 8, 12, 16, 24, 32, 48 px              |
+| Comfortable | 52 px   | 44 px | 32, 36, 44 px                    | 60 px | 6, 12, 16, 20, 32, 40, 56 px             |
 
-Sizes follow the 4 px grid; only the smallest step of the compact density is 2 px. At every density, click targets are at least 24 × 24 px, as required by WCAG 2.2.
+Sizes follow the 4 px grid; only the second spacing step of the compact density is 6 px. At every density, click targets are at least 24 × 24 px, as required by WCAG 2.2.
 
 ## Typography
 
@@ -83,17 +83,17 @@ The font of the UI is a setting: the name of an installed font, or empty for the
 
 | Text size | Tiny | Small | UI  | Large | Larger | Title | Display | Line heights       |
 | --------- | ---- | ----- | --- | ----- | ------ | ----- | ------- | ------------------ |
-| Small     | 10   | 11    | 12  | 13    | 15     | 18    | 24      | 16, 20, 20, 24, 32 |
-| Medium    | 11   | 12    | 13  | 14    | 16     | 20    | 28      | 16, 20, 24, 28, 36 |
-| Large     | 12   | 13    | 14  | 15    | 17     | 22    | 30      | 20, 20, 24, 28, 36 |
-| Larger    | 13   | 14    | 16  | 17    | 19     | 24    | 32      | 20, 24, 24, 32, 40 |
+| Small     | 11   | 12    | 13  | 14    | 16     | 20    | 28      | 18, 20, 24, 28, 36 |
+| Medium    | 12   | 13    | 14  | 15    | 17     | 22    | 30      | 20, 20, 24, 28, 36 |
+| Large     | 13   | 14    | 15  | 16    | 18     | 24    | 32      | 20, 24, 24, 32, 40 |
+| Larger    | 14   | 15    | 17  | 18    | 20     | 26    | 34      | 24, 24, 28, 32, 44 |
 
 Medium is the default. The line heights belong to the UI, Large, Larger, Title and Display text. The default fonts and the text size of web pages are separate settings, which new tabs get as web preferences. The website shows its name as text in the system font next to the application icon and loads no web font.
 
 ## Icons
 
 - UI icons come from Lucide, which is published under the ISC license (as of October 2026).
-- Icons are used at 16 and 20 px with a 1.5 px stroke.
+- Icons have a 1.5 px stroke: 18 px in the shell and in the menus of the overlay, at every density ([ADR 0067](../adr/0067-a-larger-clearer-interface.md)), and 16 or 20 px elsewhere. Favicons are 16 px.
 - Only the icons the UI actually uses are bundled.
 - The logo and the app icon are Astela's own. No third-party marks are used.
 
@@ -217,7 +217,7 @@ Presets give users a good layout without having to assemble it from individual s
 The settings page offers them in the row **Layout**, before the density, and the setup guide in its layout step: a card for each, as a radio button with a small window drawn with the tokens (`app/src/ui/ui-kit/layout-previews.ts`), its name and a note. The window of each card shows the page and the address field in `--surface-2`, the bars in `--surface-1` and the tabs in `--accent`, so the cards follow the theme, the accent color and the color mode; Zen shows only the edge that stays. The card whose values the settings have is checked; with other values, none is, and the row says _Your own arrangement_. Bottom and Right are one choice away in **Tabs**.
 
 - **The one row:** with the toolbar in the row of the tabs, the toolbar comes first, the tabs follow, and the menu button follows **New tab**. The row is `--toolbar-height` high, its cells lie on `--surface-0` with a line of `--line-1` below, the toolbar takes 42 % of the row but never less than its buttons and an address field of 96 px, the tabs never less than their buttons, the free room, the room of the window controls and two tabs of `--space-7`, and the tabs keep `--control-large` with rounded corners at the bottom. In a window too narrow for both, the tabs take a row of their own above the toolbar, as high as the one row. The window controls of Windows and Linux take the row's height, and the buttons of macOS lie in its middle.
-- **Rows that hide:** what stays is an edge of 2 px at the compact density and 4 px otherwise, or the title row, as high as the one row, on `--surface-0` with a line of `--line-1`, which shows the icon of the connection, or a globe for an address without one, the site in `--text-1`, which every web page names, and the title in `--text-2` at `--font-size-small`, both cut with an ellipsis before the room of the window controls. Rows that show over the page fade in over `--motion-fast` with `--ease-out`, by their opacity alone; with reduced motion, they show at once. The page below neither moves nor changes its size.
+- **Rows that hide:** what stays is an edge of `--space-1`, 4 px, or 6 px at the comfortable density, or the title row, as high as the one row, on `--surface-0` with a line of `--line-1`, which shows the icon of the connection, or a globe for an address without one, the site in `--text-1`, which every web page names, and the title in `--text-2` at `--font-size-small`, both cut with an ellipsis before the room of the window controls. Rows that show over the page fade in over `--motion-fast` with `--ease-out`, by their opacity alone; with reduced motion, they show at once. The page below neither moves nor changes its size.
 
 ### Site information
 

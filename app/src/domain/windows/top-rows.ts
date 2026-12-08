@@ -11,7 +11,7 @@ export const peekTime = 1500;
  * The edge that stays of rows that hide at each density, in CSS pixels: the room above the
  * tabs, `--space-1`.
  */
-const edges: Readonly<Record<Density, number>> = { compact: 2, normal: 4, comfortable: 4 };
+const edges: Readonly<Record<Density, number>> = { compact: 4, normal: 4, comfortable: 6 };
 
 /**
  * What holds rows that hide open: the pointer over them, the focus in the shell, the find bar,

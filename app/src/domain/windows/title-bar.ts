@@ -20,9 +20,9 @@ export interface RowLayout {
 
 /** The heights of the rows of the shell at each density, as the design tokens set them. */
 const rows: Readonly<Record<Density, { tab: number; toolbar: number; gap: number }>> = {
-  compact: { tab: 28, toolbar: 32, gap: 2 },
-  normal: { tab: 32, toolbar: 40, gap: 4 },
-  comfortable: { tab: 40, toolbar: 48, gap: 4 },
+  compact: { tab: 32, toolbar: 36, gap: 4 },
+  normal: { tab: 36, toolbar: 44, gap: 4 },
+  comfortable: { tab: 44, toolbar: 52, gap: 6 },
 };
 
 /** The width of a vertical tab strip. */

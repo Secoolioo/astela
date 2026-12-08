@@ -116,13 +116,13 @@ describe('popupBounds', () => {
   });
 
   it('frames the page of a popup with its toolbar and the line below it', () => {
-    expect(popupFrame('normal')).toEqual({ top: 41, right: 0, bottom: 0, left: 0 });
-    expect(popupFrame('compact')).toEqual({ top: 33, right: 0, bottom: 0, left: 0 });
+    expect(popupFrame('normal')).toEqual({ top: 45, right: 0, bottom: 0, left: 0 });
+    expect(popupFrame('compact')).toEqual({ top: 37, right: 0, bottom: 0, left: 0 });
     expect(popupBounds('width=520,height=420', opener, [], popupFrame('comfortable'))).toEqual({
       x: 240,
       y: 140,
       width: 520,
-      height: 469,
+      height: 473,
     });
   });
 
