@@ -227,7 +227,7 @@
       "examples": [false]
     },
     "SSLErrorOverrideAllowed": {
-      "description": "false keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again. Mandatory only.",
+      "description": "false keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again at once, also on connections that are still open. Mandatory only.",
       "type": "boolean",
       "examples": [false]
     },

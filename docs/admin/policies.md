@@ -1232,7 +1232,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ## SSLErrorOverrideAllowed
 
-`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again.
+`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again at once, also on connections that are still open.
 
 - Value: boolean
 - Levels: mandatory only

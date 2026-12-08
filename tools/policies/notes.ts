@@ -213,7 +213,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   },
   SSLErrorOverrideAllowed: {
     summary:
-      '`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again.',
+      '`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again at once, also on connections that are still open.',
   },
   TabStripPosition: {
     summary: 'Where the tab strip is: at the top, at the bottom, or on the left or right side.',

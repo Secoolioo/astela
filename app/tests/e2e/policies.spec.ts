@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,6 +18,7 @@ import {
   waitForPage,
   type Browser,
 } from './harness.ts';
+import { selfSignedCertificate } from './tls.ts';
 
 /** The names under which the systems keep the browser's policies. */
 const brand = JSON.parse(readFileSync(new URL('../../../brand.json', import.meta.url), 'utf8')) as {
@@ -195,6 +197,51 @@ function removePolicies(values: PolicyValues, file = sleepFile): void {
     // Nothing was set.
   }
 }
+
+const certificatesFile = `/etc/${brand.slug}/policies/managed/e2e-certificates.json`;
+
+test('refuses the certificates accepted before, once a policy no longer lets people continue', async () => {
+  // A test may change the policies of the system only on a CI runner, which is thrown away.
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  const secure = createSecureServer(selfSignedCertificate(), (_request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Secure</title><p>Behind the warning</p>');
+  });
+  // The server keeps the connections of the browser open, as many do.
+  secure.keepAliveTimeout = 120_000;
+  await new Promise<void>((done) => secure.listen(0, '127.0.0.1', done));
+  const { port } = secure.address() as AddressInfo;
+  const url = `https://127.0.0.1:${port}/`;
+  // The bookmarks bar tells when the browser applied the policies.
+  const values = { SSLErrorOverrideAllowed: false, BookmarkBarEnabled: true };
+  const browser = await launch();
+  try {
+    const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(url);
+    await address.press('Enter');
+    const problem = browser.shell.getByRole('region', { name: "Your connection isn't private" });
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await problem.getByText('Details').click();
+    await problem.getByRole('button', { name: `Continue to 127.0.0.1:${port}` }).click();
+    const page = await waitForPage(browser, (current) => current === url);
+    await expect(page.getByText('Behind the warning')).toBeVisible();
+    setPolicies(values, certificatesFile);
+    await browser.main.evaluate(({ BaseWindow }) => {
+      BaseWindow.getAllWindows()[0]?.emit('focus');
+    });
+    await expect.poll(async () => (await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+    // The next page of the site does not come over the connection that is still open.
+    await address.fill(`${url}again.html`);
+    await address.press('Enter');
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await expect(problem).toContainText('Your organization does not allow continuing');
+  } finally {
+    removePolicies(values, certificatesFile);
+    await browser.close();
+    secure.closeAllConnections();
+    await new Promise<void>((done) => secure.close(() => done()));
+  }
+});
 
 test('shows sleeping tabs as managed when a policy sets them', async () => {
   // A test may change the policies of the system only on a CI runner, which is thrown away.
