@@ -212,7 +212,7 @@ test('draws the previews of the color modes in the colors of each mode', async (
     const light = await page.evaluate(tokenColors);
     await page.emulateMedia({ colorScheme: 'dark' });
     const dark = await page.evaluate(tokenColors);
-    expect(dark.line).toMatch(/ \/ 0\.6\)$/);
+    expect(dark.line).toMatch(/ \/ 0\.8\)$/);
     const look = (colors: typeof light): string[] => [colors.window, colors.bar, colors.line];
     expect((await drawnColors(page, 'Light')).slice(0, 3)).toEqual(look(light));
     expect((await drawnColors(page, 'Dark')).slice(0, 3)).toEqual(look(dark));

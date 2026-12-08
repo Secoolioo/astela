@@ -144,10 +144,10 @@ describe('appearanceCss', () => {
     expect(css).toMatch(/^:root:root\{/);
     expect(css).toContain(`--accent-light:${accentColors('green').light}`);
     expect(css).toContain(`--accent-dark:${accentColors('green').dark}`);
-    expect(css).toContain('--toolbar-height:32px;--tab-height:28px');
-    expect(css).toContain('--control-height:24px');
-    expect(css).toContain('--space-2:4px');
-    expect(css).toContain('--font-size-ui:13px');
+    expect(css).toContain('--toolbar-height:36px;--tab-height:32px');
+    expect(css).toContain('--control-height:28px');
+    expect(css).toContain('--space-2:6px');
+    expect(css).toContain('--font-size-ui:14px');
     expect(css).not.toContain('--font-ui');
     const roomy = appearanceCss({
       accent: accentColors('blue'),
@@ -155,10 +155,10 @@ describe('appearanceCss', () => {
       textSize: 'larger',
       font: ' Inter Display ',
     });
-    expect(roomy).toContain('--toolbar-height:48px;--tab-height:40px');
+    expect(roomy).toContain('--toolbar-height:52px;--tab-height:44px');
     expect(roomy).toContain('--space-7:56px');
-    expect(roomy).toContain('--font-size-ui:16px');
-    expect(roomy).toContain('--line-height-ui:20px');
+    expect(roomy).toContain('--font-size-ui:17px');
+    expect(roomy).toContain('--line-height-ui:24px');
     expect(roomy).toContain('--font-ui:"Inter Display",var(--font-system)');
     expect(roomy.length).toBeLessThan(4096);
   });

@@ -84,8 +84,8 @@ test('changes the appearance at once in every view', async () => {
     .getByRole('radiogroup', { name: 'Density' })
     .getByRole('radio', { name: 'Compact' })
     .check();
-  await expect.poll(() => browser.shell.evaluate(token, '--tab-height')).toBe('28px');
-  expect(await page.evaluate(token, '--tab-height')).toBe('28px');
+  await expect.poll(() => browser.shell.evaluate(token, '--tab-height')).toBe('32px');
+  expect(await page.evaluate(token, '--tab-height')).toBe('32px');
   // The page only reaches its own channels.
   const shellCall = await page.evaluate(() =>
     window.bridge.invoke('shell.getState', {}).then(
@@ -540,18 +540,28 @@ test('scales the controls with the density, and the text with the text size and 
   const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
   const height = (): Promise<string> => address.evaluate((input) => getComputedStyle(input).height);
   // The address bar has the height of a large control at each density.
-  expect(await height()).toBe('32px');
+  expect(await height()).toBe('36px');
   const density = page.getByRole('radiogroup', { name: 'Density' });
   await density.getByRole('radio', { name: 'Compact' }).check();
-  await expect.poll(height).toBe('28px');
+  await expect.poll(height).toBe('32px');
+  // A long name of a section wraps inside its button, also at the compact density.
+  const overflowing = (): Promise<string[]> =>
+    page
+      .locator('nav button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.scrollHeight > button.clientHeight)
+          .map((button) => button.textContent),
+      );
+  expect(await overflowing()).toEqual([]);
   await density.getByRole('radio', { name: 'Comfortable' }).check();
-  await expect.poll(height).toBe('40px');
+  await expect.poll(height).toBe('44px');
   const body = (property: 'fontSize' | 'fontFamily') => () =>
     page.evaluate((name) => getComputedStyle(document.body)[name], property);
-  expect(await body('fontSize')()).toBe('13px');
+  expect(await body('fontSize')()).toBe('14px');
   await page.getByRole('radio', { name: 'Larger' }).check();
-  await expect.poll(body('fontSize')).toBe('16px');
-  await expect.poll(() => browser.shell.evaluate(token, '--font-size-ui')).toBe('16px');
+  await expect.poll(body('fontSize')).toBe('17px');
+  await expect.poll(() => browser.shell.evaluate(token, '--font-size-ui')).toBe('17px');
   const font = page.getByRole('textbox', { name: 'Font of the browser' });
   await font.fill('Inter Display');
   await font.blur();

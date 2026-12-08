@@ -967,29 +967,29 @@ test('fits the window controls to the top row when the density, the colors or th
           ).getTitlebarAreaRect().height,
       );
     const settings = await openSetting(browser, 'appearance.density');
-    // Compact: the tabs are 28 px high, with 2 px above them.
+    // Compact: the tabs are 32 px high, with 4 px above them.
     await settings
       .getByRole('radiogroup', { name: 'Density' })
       .getByRole('radio', { name: 'Compact' })
       .check();
     if (mac) {
-      await expect.poll(controls).toEqual({ x: 14, y: 8 });
+      await expect.poll(controls).toEqual({ x: 14, y: 11 });
     } else {
-      await expect.poll(controls).toEqual({ color: '#f5f7f9', symbolColor: '#1f2329', height: 30 });
-      await expect.poll(drawnHeight).toBe(30);
+      await expect.poll(controls).toEqual({ color: '#f5f7f9', symbolColor: '#1f2329', height: 36 });
+      await expect.poll(drawnHeight).toBe(36);
     }
     // The controls take the colors of the dark mode.
     await settings.getByRole('radio', { name: 'Dark', exact: true }).check();
     if (!mac) {
-      await expect.poll(controls).toEqual({ color: '#14161a', symbolColor: '#e8eaed', height: 30 });
+      await expect.poll(controls).toEqual({ color: '#14161a', symbolColor: '#e8eaed', height: 36 });
     }
     // With the tabs at a side, the toolbar is the top row, in its own color.
     await settings.getByRole('radio', { name: 'Left' }).check();
     if (mac) {
-      await expect.poll(controls).toEqual({ x: 14, y: 9 });
+      await expect.poll(controls).toEqual({ x: 14, y: 11 });
     } else {
-      await expect.poll(controls).toEqual({ color: '#1c1e22', symbolColor: '#e8eaed', height: 32 });
-      await expect.poll(drawnHeight).toBe(32);
+      await expect.poll(controls).toEqual({ color: '#1c1e22', symbolColor: '#e8eaed', height: 36 });
+      await expect.poll(drawnHeight).toBe(36);
     }
   } finally {
     await browser.close();

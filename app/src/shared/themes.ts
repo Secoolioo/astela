@@ -70,8 +70,8 @@ const astela: ThemeColors = {
     'surface-2': 'oklch(27% 0.01 260)',
     'surface-hover': 'oklch(30.5% 0.011 260)',
     'text-1': 'oklch(95% 0.005 260)',
-    'text-2': 'oklch(75% 0.01 260)',
-    'border-1': 'oklch(34% 0.01 260)',
+    'text-2': 'oklch(80% 0.01 260)',
+    'border-1': 'oklch(40% 0.01 260)',
   },
 };
 
@@ -84,11 +84,11 @@ export const builtInThemes: Readonly<Record<ThemeId, ThemeColors>> = {
   astela,
   paper: {
     light: palette([96.5, 99, 92, 89.5, 24, 46, 87], { c: 0.012, h: 80 }, { c: 0.015, h: 60 }),
-    dark: palette([21, 24.5, 28, 31.5, 94, 75, 35], { c: 0.01, h: 70 }, { c: 0.012, h: 80 }),
+    dark: palette([21, 24.5, 28, 31.5, 94, 80, 41], { c: 0.01, h: 70 }, { c: 0.012, h: 80 }),
   },
   forest: {
     light: palette([96.8, 99.2, 92.5, 90, 23, 45, 87.5], { c: 0.01, h: 155 }, { c: 0.02, h: 160 }),
-    dark: palette([20, 23.5, 27, 30.5, 94.5, 75, 34.5], { c: 0.014, h: 160 }, { c: 0.012, h: 155 }),
+    dark: palette([20, 23.5, 27, 30.5, 94.5, 80, 40.5], { c: 0.014, h: 160 }, { c: 0.012, h: 155 }),
   },
   ocean: {
     light: palette(
@@ -96,15 +96,15 @@ export const builtInThemes: Readonly<Record<ThemeId, ThemeColors>> = {
       { c: 0.012, h: 230 },
       { c: 0.025, h: 240 },
     ),
-    dark: palette([19.5, 23, 26.5, 30, 95, 75, 34], { c: 0.02, h: 245 }, { c: 0.012, h: 230 }),
+    dark: palette([19.5, 23, 26.5, 30, 95, 80, 40], { c: 0.02, h: 245 }, { c: 0.012, h: 230 }),
   },
   slate: {
     light: palette([97, 99.5, 92.5, 90, 21, 44, 87], { c: 0, h: 0 }, { c: 0, h: 0 }),
-    dark: palette([19, 22.5, 26, 29.5, 95, 74, 33], { c: 0, h: 0 }, { c: 0, h: 0 }),
+    dark: palette([19, 22.5, 26, 29.5, 95, 79, 39], { c: 0, h: 0 }, { c: 0, h: 0 }),
   },
   'true-dark': {
     light: astela.light,
-    dark: palette([0, 12, 17, 21, 96, 76, 24], { c: 0, h: 0 }, { c: 0, h: 0 }),
+    dark: palette([0, 12, 20, 25, 96, 82, 34], { c: 0, h: 0 }, { c: 0, h: 0 }),
   },
 };
 
@@ -152,11 +152,11 @@ export const statusColors: Readonly<
 };
 
 /**
- * How much of `border-1` the calm line of separators keeps in each color mode, as `tokens.css`
- * mixes `--line-1` from it (ADR 0051). Pictures that cannot use the token, such as the window
- * previews of the setup guide, draw their lines with it; a test checks that it matches.
+ * How much of `border-1` the line of separators keeps in each color mode, as `tokens.css` mixes
+ * `--line-1` from it (ADR 0051, ADR 0067). Pictures that cannot use the token, such as the
+ * window previews of the setup guide, draw their lines with it; a test checks that it matches.
  */
-export const lineOpacity: Readonly<{ light: number; dark: number }> = { light: 1, dark: 0.6 };
+export const lineOpacity: Readonly<{ light: number; dark: number }> = { light: 1, dark: 0.8 };
 
 /** A color that people chose, as `#rrggbb`. */
 const Hex = v.pipe(v.string(), v.regex(/^#[0-9a-f]{6}$/i));

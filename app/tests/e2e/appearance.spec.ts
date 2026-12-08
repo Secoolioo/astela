@@ -38,7 +38,7 @@ test('applies the stored color mode, accent and density before the first paint',
       })),
     ).toEqual({ source: 'dark', dark: true, background: '#14161A' });
     const expected = {
-      tab: '28px',
+      tab: '32px',
       light: 'oklch(54.8% 0.150 150.0)',
       dark: 'oklch(72.0% 0.150 150.0)',
     };
@@ -185,7 +185,7 @@ test('shows switches whose knob slides, and a star that pops when a page becomes
   }
 });
 
-/** A color as Chromium computes it, such as `oklch(0.34 0.01 260 / 0.6)`. */
+/** A color as Chromium computes it, such as `oklch(0.4 0.01 260 / 0.8)`. */
 function oklch(value: string): { l: number; c: number; h: number; alpha: number } {
   const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/.exec(value);
   if (match === null) throw new Error(`Not an oklch color: ${value}`);
@@ -223,14 +223,14 @@ const darkPalette = {
   '--surface-1': 'oklch(23.5% 0.009 260)',
   '--surface-2': 'oklch(27% 0.01 260)',
   '--surface-hover': 'oklch(30.5% 0.011 260)',
-  '--border-1': 'oklch(34% 0.01 260)',
+  '--border-1': 'oklch(40% 0.01 260)',
 };
 
-/** Checks that a line is the line of the dark palette, drawn at 60 %. */
+/** Checks that a line is the line of the dark palette, drawn at 80 %. */
 function expectCalmLine(color: string): void {
   const line = oklch(color);
-  expect(line.l).toBeCloseTo(0.34, 3);
-  expect(line.alpha).toBeCloseTo(0.6, 3);
+  expect(line.l).toBeCloseTo(0.4, 3);
+  expect(line.alpha).toBeCloseTo(0.8, 3);
 }
 
 /** Checks that a surface lies between the panels and the fields of the dark palette. */
@@ -242,7 +242,7 @@ function expectRaised(color: string): void {
 }
 
 /**
- * Checks that a line is the line of the palette, drawn at 60 %, and that a surface lies
+ * Checks that a line is the line of the palette, drawn at 80 %, and that a surface lies
  * between the panels and the fields of the dark palette.
  */
 function expectCalm(look: { line: string; raised: string }): void {
@@ -323,8 +323,8 @@ test('uses calm lines, finer surface steps and raised popovers in the dark mode'
         return nav === null || nav === undefined ? 'none' : getComputedStyle(nav).borderBottomColor;
       }),
     );
-    expect(navLine.l).toBeCloseTo(0.34, 3);
-    expect(navLine.alpha).toBeCloseTo(0.6, 3);
+    expect(navLine.l).toBeCloseTo(0.4, 3);
+    expect(navLine.alpha).toBeCloseTo(0.8, 3);
     // The suggestions of the address bar lie on the raised surface, inside the calm line.
     const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
     await address.fill('calm lines');
@@ -370,7 +370,7 @@ test('uses calm lines, finer surface steps and raised popovers in the dark mode'
             (globalThis as unknown as { overlays: Electron.TitleBarOverlay[] }).overlays.at(-1),
           ),
         )
-        .toEqual({ color: '#1c1e22', symbolColor: '#e8eaed', height: 40 });
+        .toEqual({ color: '#1c1e22', symbolColor: '#e8eaed', height: 44 });
     }
     // A private window has the same colors in the light mode.
     await pressNative(browser, 'N', ['primary', 'shift']);
@@ -466,7 +466,7 @@ test('mixes the calm line and the raised surface from the colors of a custom the
     // Each property of a probe takes a value, and the shell computes its color.
     const probes: [string, string][] = [
       ['border-top-color', 'var(--line-1)'],
-      ['border-top-color', `color-mix(in oklch, ${dark['border-1']} 60%, transparent)`],
+      ['border-top-color', `color-mix(in oklch, ${dark['border-1']} 80%, transparent)`],
       ['background-color', 'var(--surface-raised)'],
       ['background-color', `color-mix(in oklch, ${dark['surface-1']}, ${dark['surface-2']})`],
     ];
@@ -483,9 +483,51 @@ test('mixes the calm line and the raised surface from the colors of a custom the
       probes,
     );
     // The theme sets seven colors; the line and the raised surface follow from them.
-    expect(oklch(line ?? '').alpha).toBeCloseTo(0.6, 3);
+    expect(oklch(line ?? '').alpha).toBeCloseTo(0.8, 3);
     expect(line).toBe(mixedLine);
     expect(raised).toBe(mixedRaised);
+  } finally {
+    await browser.close();
+  }
+});
+
+/** The lightness and opacity of the line inside the edge of an element, or null for none. */
+async function insetLineOf(element: Locator): Promise<{ l: number; alpha: number } | null> {
+  const shadow = await element.evaluate((found) => getComputedStyle(found).boxShadow);
+  const match = /^oklch\(([\d.]+) [\d.]+ (?:[\d.]+|none) \/ ([\d.]+)\) 0px 0px 0px 1px inset$/.exec(
+    shadow,
+  );
+  return match === null ? null : { l: Number(match[1]), alpha: Number(match[2]) };
+}
+
+test('outlines the address field and the active tab, and draws larger icons, also in True Dark', async () => {
+  // The look of 0.1.0-beta.7 that was hard to read: True Dark, the tabs at the left, compact.
+  const browser = await launch([], {
+    settings: {
+      'appearance.colorMode': 'dark',
+      'appearance.theme': 'true-dark',
+      'appearance.density': 'compact',
+      'tabs.position': 'left',
+    },
+  });
+  try {
+    await browser.shell.emulateMedia({ colorScheme: 'dark' });
+    // A field and the active tab carry a line of `--line-1` inside their edge, as the black
+    // around them hides their surfaces.
+    const line = { l: expect.closeTo(0.34, 3), alpha: expect.closeTo(0.8, 3) };
+    // A new window puts the focus in the address bar, whose ring then takes the line's place.
+    await browser.shell.getByRole('textbox', { name: 'Address and search bar' }).blur();
+    await expect.poll(() => insetLineOf(browser.shell.locator('.address'))).toEqual(line);
+    await expect.poll(() => insetLineOf(browser.shell.locator('.indicator').first())).toEqual(line);
+    // The secondary text of True Dark is lighter than in 0.1.0-beta.7.
+    expect(
+      await browser.shell.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--text-2').trim(),
+      ),
+    ).toBe('oklch(82% 0 0)');
+    // The icons of the toolbar are 18 px, at every density.
+    const icon = browser.shell.getByRole('button', { name: 'Reload' }).locator('svg');
+    expect(await icon.evaluate((found) => getComputedStyle(found).width)).toBe('18px');
   } finally {
     await browser.close();
   }

@@ -65,9 +65,9 @@ describe('tokens.css', () => {
   it('mixes the line and the raised surface from the palette in every mode', () => {
     expect(light.get('--line-1')).toBe(lineColor(lineOpacity.light));
     expect(light.get('--surface-raised')).toBe('var(--surface-1)');
-    // The line of the dark mode lets 40 % of the surface below it show through.
+    // The line of the dark mode lets 20 % of the surface below it show through.
     expect(lineColor(lineOpacity.dark)).toBe(
-      'color-mix(in oklch, var(--border-1) 60%, transparent)',
+      'color-mix(in oklch, var(--border-1) 80%, transparent)',
     );
     for (const rule of [dark, privateWindow]) {
       expect(rule.get('--line-1')).toBe(lineColor(lineOpacity.dark));
