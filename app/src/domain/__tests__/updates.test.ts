@@ -310,11 +310,13 @@ describe('UpdateService', () => {
       reason: 'install-type',
     });
     // An installation that people cannot write to gets its updates from IT too.
-    expect(make({ installType: 'mac', readOnly: true }).service.state).toEqual({
+    expect(make({ installType: 'mac', readOnly: 'permissions' }).service.state).toEqual({
       kind: 'disabled',
       reason: 'install-type',
     });
-    expect(make({ installType: 'mac', readOnly: false }).service.state).toEqual({ kind: 'idle' });
+    expect(make({ installType: 'mac', readOnly: undefined }).service.state).toEqual({
+      kind: 'idle',
+    });
     const { service, engine } = make({ hasKeys: false });
     expect(service.state).toEqual({ kind: 'disabled', reason: 'no-keys' });
     expect(await service.check()).toEqual(service.state);
@@ -322,6 +324,26 @@ describe('UpdateService', () => {
     expect(engine.checks).toBe(0);
     expect(['nsis', 'mac', 'appimage'].every((t) => updatesItself(t as 'nsis'))).toBe(true);
     expect(updatesItself('deb')).toBe(false);
+  });
+
+  it('is disabled where it runs from a read-only volume, until people move it', async () => {
+    // An app of macOS that runs from its disk image, or from the read-only copy of App
+    // Translocation, updates once people move it to Applications.
+    const { service, engine } = make({ installType: 'mac', readOnly: 'volume' });
+    expect(service.state).toEqual({ kind: 'disabled', reason: 'location' });
+    expect(await service.check()).toEqual(service.state);
+    service.start();
+    expect(engine.checks).toBe(0);
+    // Moving it would not bring updates that a policy turned off, or that the build cannot
+    // verify.
+    expect(make({ mode: 'off', installType: 'mac', readOnly: 'volume' }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'policy',
+    });
+    expect(make({ installType: 'mac', readOnly: 'volume', hasKeys: false }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'no-keys',
+    });
   });
 
   it('checks 30 to 60 seconds after start, downloads and installs on exit', async () => {

@@ -31,7 +31,10 @@ export function updateMode(value: 0 | 1 | 2 | undefined): UpdateMode {
 
 /** What the updater is doing. */
 export type UpdateState =
-  | { readonly kind: 'disabled'; readonly reason: 'policy' | 'install-type' | 'no-keys' }
+  | {
+      readonly kind: 'disabled';
+      readonly reason: 'policy' | 'install-type' | 'location' | 'no-keys';
+    }
   | { readonly kind: 'idle'; readonly lastCheckAt?: number }
   | { readonly kind: 'checking' }
   | { readonly kind: 'downloading'; readonly version: string; readonly percent: number }
@@ -97,11 +100,14 @@ export interface UpdateServiceOptions {
   readonly mode: UpdateMode;
   readonly installType: InstallType;
   /**
-   * Whether people cannot write to the installation, which an update replaces, as on a Mac
-   * where IT installed the browser for every user: Squirrel would ask for the password of an
-   * administrator at every quit. The installation then gets its updates from IT.
+   * Why people cannot write to the installation, which an update replaces, if they cannot.
+   * With `permissions`, they may not, as on a Mac where IT installed the browser for every
+   * user: Squirrel would ask for the password of an administrator at every quit, and the
+   * installation gets its updates from IT. With `volume`, it is on a read-only volume, as an
+   * app of macOS that runs from its disk image or from the copy of App Translocation, which
+   * updates once people move it to Applications.
    */
-  readonly readOnly?: boolean;
+  readonly readOnly?: 'permissions' | 'volume' | undefined;
   /** Whether the build carries update keys; without them, nothing can be verified. */
   readonly hasKeys: boolean;
   /** Minutes between automatic checks. */
@@ -163,10 +169,12 @@ export class UpdateService implements Disposable {
 
   private static initialState(options: UpdateServiceOptions): UpdateState {
     if (options.mode === 'off') return { kind: 'disabled', reason: 'policy' };
-    if (!updatesItself(options.installType) || options.readOnly === true) {
+    if (!updatesItself(options.installType) || options.readOnly === 'permissions') {
       return { kind: 'disabled', reason: 'install-type' };
     }
     if (!options.hasKeys) return { kind: 'disabled', reason: 'no-keys' };
+    // Last, as moving the installation brings updates only when nothing above keeps them away.
+    if (options.readOnly === 'volume') return { kind: 'disabled', reason: 'location' };
     return { kind: 'idle' };
   }
 

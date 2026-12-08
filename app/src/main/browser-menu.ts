@@ -55,7 +55,10 @@ function updateLine(i18n: Translator<MessageKey>, state: UpdateState): string {
         ? 'dialog.updatesOffByPolicy'
         : state.reason === 'install-type'
           ? 'dialog.updatesFromSystem'
-          : 'dialog.updatesNoKeys',
+          : state.reason === 'location'
+            ? 'dialog.updatesMoveToApplications'
+            : 'dialog.updatesNoKeys',
+      { name },
     );
   }
   if (state.kind === 'idle') {

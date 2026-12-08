@@ -98,6 +98,7 @@
   "dialog.updateFailedOther": "Das Update konnte nicht geprüft oder geladen werden. Versuche es später noch einmal.",
   "dialog.updatesOffByPolicy": "Deine Organisation hat Updates ausgeschaltet.",
   "dialog.updatesFromSystem": "Diese Installation erhält ihre Updates über das System oder deine IT-Abteilung.",
+  "dialog.updatesMoveToApplications": "Verschiebe {name} in den Ordner „Programme“, damit es Updates erhält.",
   "dialog.updatesNoKeys": "Diese Version kann Updates nicht prüfen und aktualisiert sich daher nicht selbst.",
   "reader.readingTime": "{minutes} Min. Lesezeit",
   "reader.truncated": "Das ist der erste Teil der Seite. Schließe die Leseansicht, um den Rest zu lesen.",

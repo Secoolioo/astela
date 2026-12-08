@@ -138,6 +138,16 @@ describe('showAbout', () => {
     expect(JSON.stringify(boxes.map((box) => box.options.detail))).not.toContain('English');
   });
 
+  it('asks to move an app on a read-only volume to Applications, in the language of the browser', () => {
+    showAbout(window(), updatesIn({ kind: 'disabled', reason: 'location' }));
+    chooseLanguage('de');
+    showAbout(window(), updatesIn({ kind: 'disabled', reason: 'location' }));
+    expect(boxes.map(updateLine)).toEqual([
+      'Move Astela to the Applications folder to get updates.',
+      'Verschiebe Astela in den Ordner „Programme“, damit es Updates erhält.',
+    ]);
+  });
+
   it('shows on its own without a window, once', () => {
     const updates = updatesIn({ kind: 'disabled', reason: 'policy' });
     showAbout(undefined, updates);
