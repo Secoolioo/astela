@@ -512,8 +512,10 @@ export class OverlayPage extends LitElement {
       .buttons[data-arming] button:disabled {
         opacity: 1;
       }
-      /* A question takes the focus itself; its buttons show the ring once they have it. */
-      .dialog:focus-visible {
+      /* A question, or a popover without a field, takes the focus itself; its buttons show the
+         ring once they have it. */
+      .dialog:focus-visible,
+      section.popover:focus-visible {
         outline: none;
       }
       .downloads {
