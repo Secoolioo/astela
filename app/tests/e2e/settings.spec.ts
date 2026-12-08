@@ -299,6 +299,46 @@ test('opens a setting from its link and marks the section of the page in the nav
   ).toBeFocused();
 });
 
+test('glides to the section that the navigation shows, but not when the system asks for reduced motion', async () => {
+  const page = await openSettings();
+  const nav = page.getByRole('navigation', { name: 'Sections' }).getByRole('button').first();
+  await expect(nav).toHaveCSS('transition-duration', '0.12s, 0.12s');
+  /** Where the page stands at each frame after a click on a section of the navigation. */
+  const glide = (): Promise<{ tops: number[]; marks: string[]; name: string }> =>
+    page.evaluate(async () => {
+      scrollTo(0, 0);
+      const host = document.querySelector('settings-page');
+      const button = [...(host?.shadowRoot?.querySelectorAll<HTMLElement>('nav button') ?? [])].at(
+        -3,
+      );
+      if (button === undefined) throw new Error('The navigation is missing');
+      const tops: number[] = [];
+      const marks = new Set<string>();
+      button.click();
+      for (let frame = 0; frame < 90; frame += 1) {
+        await new Promise((done) => requestAnimationFrame(done));
+        tops.push(document.documentElement.scrollTop);
+        const current = host?.shadowRoot?.querySelector('nav button[aria-current="true"]');
+        marks.add(current?.textContent.trim() ?? '');
+      }
+      return { tops, marks: [...marks], name: button.textContent.trim() };
+    });
+  const smooth = await glide();
+  const end = smooth.tops.at(-1) ?? 0;
+  // The page passes the places on its way, and only the chosen section is marked.
+  expect(end).toBeGreaterThan(0);
+  expect(smooth.tops.some((top) => top > 0 && top < end)).toBe(true);
+  expect(smooth.marks).toEqual([smooth.name]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await expect(nav).toHaveCSS('transition-duration', '0s, 0s');
+    const jump = await glide();
+    expect(jump.tops[0]).toBe(jump.tops.at(-1));
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+});
+
 test('marks the section in view, also below its heading and at the end of the page', async () => {
   await answerImportLate();
   const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
@@ -1099,6 +1139,23 @@ test('names closing the tabs to the right after the tabs below while the tab str
   await search.fill('');
   await tabs.getByRole('radio', { name: 'Top' }).check();
   await expect(row).toContainText('Close the tabs to the right');
+});
+
+test('underlines the setting that the search names, also by a name that it does not show', async () => {
+  const page = await openSettings();
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  const name = page.locator('[data-row="contentBlocker.enabled"] .label > :first-child');
+  for (const query of ['AdBlocker', 'Werbeblocker', 'block ads']) {
+    await search.fill(query);
+    await expect(name).toHaveText('Block ads and trackers');
+    await expect(name).toHaveCSS('text-decoration-style', 'wavy');
+    await expect(page.locator('[data-match]')).toHaveCount(1);
+  }
+  // A part of a word finds the setting, but names none yet.
+  await search.fill('adbl');
+  await expect(name).toBeVisible();
+  await expect(page.locator('[data-match]')).toHaveCount(0);
+  await search.fill('');
 });
 
 test('shows the shortcut that the system gives Quit Astela, next to one of its own', async () => {

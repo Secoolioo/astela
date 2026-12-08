@@ -138,6 +138,7 @@ export class GroupPopover extends LitElement {
         color: inherit;
         font: inherit;
         text-align: start;
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       button:hover {
         background: var(--surface-hover);

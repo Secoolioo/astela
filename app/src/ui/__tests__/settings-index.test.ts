@@ -3,7 +3,14 @@ import { windowCommands } from '../../shared/shortcuts.ts';
 import de from '../i18n/de.json' with { type: 'json' };
 import en from '../i18n/en.json' with { type: 'json' };
 import { SettingsPage } from '../settings/settings-page.ts';
-import { commandNameKey, settingsIndex, shortcutRowId, textOf } from '../ui-kit/settings-index.ts';
+import { matchesAll, searchWords } from '../../shared/search-text.ts';
+import {
+  commandNameKey,
+  exactRows,
+  settingsIndex,
+  shortcutRowId,
+  textOf,
+} from '../ui-kit/settings-index.ts';
 
 const rows = settingsIndex.flatMap((section) => section.rows);
 
@@ -178,5 +185,29 @@ describe('textOf', () => {
     const language = row('i18n.language');
     expect(textOf(language.keys, language.words)).toContain('deutsch');
     expect(textOf(['settings.privacy'])).toBe('privacy datenschutz');
+  });
+});
+
+/** The rows that a search names exactly, among those that it finds. */
+function named(query: string): string[] {
+  const words = searchWords(query);
+  const found = rows.filter((candidate) =>
+    matchesAll(textOf(candidate.keys, candidate.words), words),
+  );
+  return [...exactRows(found, words)];
+}
+
+describe('exactRows', () => {
+  it('names the setting whose name or a name it is known by matches every word', () => {
+    expect(named('AdBlocker')).toEqual(['contentBlocker.enabled']);
+    expect(named('Werbeblocker')).toEqual(['contentBlocker.enabled']);
+    expect(named('Block ads')).toEqual(['contentBlocker.enabled']);
+    // Every row that the name of a search engine names.
+    expect(named('DuckDuckGo')).toContain('search.urlTemplate');
+  });
+
+  it('names none for an empty search or one that is only part of a word', () => {
+    expect(named('')).toEqual([]);
+    expect(named('adbl')).toEqual([]);
   });
 });

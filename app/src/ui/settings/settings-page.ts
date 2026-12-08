@@ -32,6 +32,7 @@ import { choiceStyles, switchStyles } from '../ui-kit/choice-styles.ts';
 import { keyNamesOf } from '../ui-kit/key-names.ts';
 import { layoutPreview, layoutPreviewStyles } from '../ui-kit/layout-previews.ts';
 import { lockIcon, lockStyles } from '../ui-kit/lock-icon.ts';
+import { motionOf } from '../ui-kit/motion.ts';
 import {
   SettingsClient,
   paintSwatches,
@@ -44,6 +45,7 @@ import {
   languageName,
   settingsIndex,
   shortcutRowId,
+  exactRows,
   textOf,
   type ChoiceKey,
   type SettingsRow,
@@ -124,6 +126,9 @@ export class SettingsPage extends LitElement {
         background: none;
         color: var(--text-2);
         text-align: start;
+        transition:
+          background-color var(--motion-fast) var(--ease-standard),
+          color var(--motion-fast) var(--ease-standard);
       }
       nav button[aria-current='true'] {
         background: var(--surface-hover);
@@ -148,6 +153,7 @@ export class SettingsPage extends LitElement {
         background: var(--surface-0);
         color: var(--text-1);
         font: inherit;
+        transition: border-color var(--motion-fast) var(--ease-standard);
       }
       .empty {
         margin: var(--space-3) 0;
@@ -182,6 +188,12 @@ export class SettingsPage extends LitElement {
       .message {
         margin: var(--space-2) 0 0;
         color: var(--text-2);
+        animation: appear var(--motion-fast) var(--ease-out);
+      }
+      @keyframes appear {
+        from {
+          opacity: 0;
+        }
       }
       .fonts {
         display: grid;
@@ -416,8 +428,50 @@ export class SettingsPage extends LitElement {
         background: var(--surface-raised);
         color: var(--text-1);
       }
+      /* A dialog fades and rises a little as it opens, and leaves the same way on close. */
+      dialog {
+        opacity: 0;
+        transform: translateY(4px);
+        transition:
+          opacity var(--motion-exit) var(--ease-in),
+          transform var(--motion-exit) var(--ease-in),
+          display var(--motion-exit) allow-discrete,
+          overlay var(--motion-exit) allow-discrete;
+      }
+      dialog[open] {
+        opacity: 1;
+        transform: none;
+        transition:
+          opacity var(--motion-enter) var(--ease-out),
+          transform var(--motion-enter) var(--ease-out),
+          display var(--motion-enter) allow-discrete,
+          overlay var(--motion-enter) allow-discrete;
+      }
+      @starting-style {
+        dialog[open] {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+      }
       dialog::backdrop {
         background: rgb(0 0 0 / 30%);
+        opacity: 0;
+        transition:
+          opacity var(--motion-exit) var(--ease-in),
+          display var(--motion-exit) allow-discrete,
+          overlay var(--motion-exit) allow-discrete;
+      }
+      dialog[open]::backdrop {
+        opacity: 1;
+        transition:
+          opacity var(--motion-enter) var(--ease-out),
+          display var(--motion-enter) allow-discrete,
+          overlay var(--motion-enter) allow-discrete;
+      }
+      @starting-style {
+        dialog[open]::backdrop {
+          opacity: 0;
+        }
       }
       dialog .buttons {
         display: flex;
@@ -469,6 +523,19 @@ export class SettingsPage extends LitElement {
         flex-direction: column;
         gap: 2px;
       }
+      /* The name of a setting that the search names exactly gets a wavy line, which fades in. */
+      [data-match] > .row:first-child > .label > :first-child {
+        text-decoration: underline wavy var(--accent);
+        text-decoration-skip-ink: none;
+        text-decoration-thickness: 2px;
+        text-underline-offset: 5px;
+        animation: match var(--motion-base) var(--ease-out);
+      }
+      @keyframes match {
+        from {
+          text-decoration-color: transparent;
+        }
+      }
       .note {
         color: var(--text-2);
         font-size: var(--font-size-small);
@@ -497,8 +564,20 @@ export class SettingsPage extends LitElement {
       button {
         padding: 0 var(--space-3);
       }
+      select,
+      button {
+        transition:
+          background-color var(--motion-instant) var(--ease-standard),
+          border-color var(--motion-instant) var(--ease-standard);
+      }
       button:hover {
         background: var(--surface-hover);
+      }
+      select:hover {
+        background: var(--surface-hover);
+      }
+      button:not(.primary):active:not(:disabled) {
+        background: var(--surface-2);
       }
       input[type='url'] {
         width: 100%;
@@ -702,8 +781,10 @@ export class SettingsPage extends LitElement {
 
   /** The frame that marks the section after a scroll, or 0 when none is waiting. */
   private scrollFrame = 0;
-  /** Where the page stood when the navigation showed a section, until it scrolls. */
+  /** Where the page stands once it showed a section that the navigation chose, until it scrolls. */
   private chosenTop: number | undefined;
+  /** Whether the page glides to a section that the navigation chose, until it gets there. */
+  private gliding = false;
 
   private readonly onScroll = (): void => {
     if (this.scrollFrame !== 0) return;
@@ -721,6 +802,8 @@ export class SettingsPage extends LitElement {
    */
   private markSection(): void {
     const page = document.scrollingElement ?? document.documentElement;
+    // The section that the page glides to stays marked, not those that it passes.
+    if (this.gliding) return;
     if (this.chosenTop !== undefined) {
       if (Math.abs(page.scrollTop - this.chosenTop) < 1) return;
       this.chosenTop = undefined;
@@ -843,8 +926,9 @@ export class SettingsPage extends LitElement {
    * Shows a section or a setting that a link names, such as `#tabs.position`, and gives the
    * focus to its first control. The name is only looked up, never put into the page.
    * @param hash - The fragment of the page's address.
+   * @param glide - Whether the page glides there, as from its navigation; a link shows it at once.
    */
-  private reveal(hash: string): void {
+  private reveal(hash: string, glide = false): void {
     let id = '';
     try {
       id = decodeURIComponent(hash.replace(/^#/, ''));
@@ -861,12 +945,37 @@ export class SettingsPage extends LitElement {
       const heading = root.querySelector<HTMLElement>(`h2[id="${CSS.escape(id)}"]`);
       const target = row ?? heading;
       if (target === null) return;
-      target.scrollIntoView({ block: 'start' });
+      const page = document.scrollingElement ?? document.documentElement;
+      const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+      const top = Math.round(
+        Math.max(
+          0,
+          Math.min(
+            page.scrollHeight - page.clientHeight,
+            page.scrollTop + target.getBoundingClientRect().top - margin,
+          ),
+        ),
+      );
+      // Reduced motion sets the durations to 0, and the page jumps.
+      const smooth =
+        glide && motionOf(this, '--motion-slow') > 0 && Math.abs(page.scrollTop - top) >= 1;
+      if (smooth) {
+        this.gliding = true;
+        addEventListener(
+          'scrollend',
+          () => {
+            this.gliding = false;
+            this.markSection();
+          },
+          { once: true },
+        );
+      }
+      page.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
       const control = row?.querySelector<HTMLElement>('input, select, button') ?? target;
       control.focus({ preventScroll: true });
       if (heading !== null) {
         this.current = id;
-        this.chosenTop = (document.scrollingElement ?? document.documentElement).scrollTop;
+        this.chosenTop = top;
       } else {
         this.chosenTop = undefined;
         this.markSection();
@@ -1123,6 +1232,10 @@ export class SettingsPage extends LitElement {
         };
       })
       .filter((section) => section.rows.length > 0);
+    const exact = exactRows(
+      shown.flatMap((section) => section.rows),
+      words,
+    );
     return html`
       <nav aria-label=${t('settings.sections')}>
         ${sections.map(
@@ -1130,7 +1243,7 @@ export class SettingsPage extends LitElement {
             html`<button
               type="button"
               aria-current=${this.current === section.id ? 'true' : nothing}
-              @click=${() => this.reveal(section.id)}
+              @click=${() => this.reveal(section.id, true)}
             >
               ${t(section.title)}
             </button>`,
@@ -1204,12 +1317,21 @@ export class SettingsPage extends LitElement {
               ${
                 section.plain === true
                   ? html`<div class="plain" role="group" aria-labelledby=${section.id}>
-                      ${section.rows.map((row) => html`<div data-row=${row.id}>${row.render()}</div>`)}
+                      ${section.rows.map(
+                        (row) =>
+                          html`<div data-row=${row.id} ?data-match=${exact.has(row.id)}>
+                            ${row.render()}
+                          </div>`,
+                      )}
                     </div>`
                   : html`<section aria-labelledby=${section.id}>
                       ${section.rows.map(
                         (row) =>
-                          html`<div class="slot" data-row=${row.id}>
+                          html`<div
+                            class="slot"
+                            data-row=${row.id}
+                            ?data-match=${exact.has(row.id)}
+                          >
                             ${row.render()}${this.renderReset(row)}
                           </div>`,
                       )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folded, matchesAll, matchRank, searchWords } from '../search-text.ts';
+import { folded, holdsWholeWords, matchesAll, matchRank, searchWords } from '../search-text.ts';
 
 describe('folded and searchWords', () => {
   it('compare without case, accents and ß', () => {
@@ -46,5 +46,16 @@ describe('matchRank', () => {
   it('looks at every place of a word, not only the first', () => {
     // The first `tab` is inside a word, the second starts one.
     expect(matchRank('stable tabs', ['tab'])).toBe(1);
+  });
+});
+
+describe('holdsWholeWords', () => {
+  it('needs every word of a search as a whole word of the text', () => {
+    expect(holdsWholeWords('ads, adblocker tracker', ['adblocker'])).toBe(true);
+    expect(holdsWholeWords('ads adblockers', ['adblocker'])).toBe(false);
+    expect(holdsWholeWords('block ads and trackers', ['block', 'ads'])).toBe(true);
+    expect(holdsWholeWords('block ads and trackers', ['ads', 'tracker'])).toBe(false);
+    // A later place of the word counts too.
+    expect(holdsWholeWords('loads ads', ['ads'])).toBe(true);
   });
 });

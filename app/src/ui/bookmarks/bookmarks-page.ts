@@ -157,6 +157,7 @@ export class BookmarksPage extends LitElement {
       background: var(--surface-1);
       color: var(--text-1);
       font: inherit;
+      transition: background-color var(--motion-instant) var(--ease-standard);
     }
     button:hover {
       background: var(--surface-hover);

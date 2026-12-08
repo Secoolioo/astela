@@ -80,6 +80,7 @@ export class OverlayBookmark extends LitElement {
         background: var(--surface-2);
         color: inherit;
         font: inherit;
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       button:hover {
         background: var(--surface-hover);

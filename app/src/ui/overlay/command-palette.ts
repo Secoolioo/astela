@@ -176,6 +176,7 @@ export class CommandPalette extends LitElement {
       }
       .chip:hover {
         background: var(--surface-hover);
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       .chip:focus-visible {
         outline: 2px solid var(--focus-ring);
@@ -207,6 +208,10 @@ export class CommandPalette extends LitElement {
       .row:hover,
       .row[aria-selected='true'] {
         background: var(--surface-hover);
+      }
+      /* Only the pointer fades; the row the arrow keys mark changes at once. */
+      .row:hover:not([aria-selected='true']) {
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       /* The marked row, which Enter acts on, carries the accent bar of marked rows (ADR 0051). */
       .row[aria-selected='true']::before {

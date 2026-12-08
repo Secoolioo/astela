@@ -334,6 +334,65 @@ test('slides the surface of the active tab once, also while the shell renders ag
   }
 });
 
+test('shows a tab that a click chooses or closes at once, before the browser answers', async () => {
+  const browser = await launch();
+  try {
+    const shell = browser.shell;
+    const tabs = shell.getByRole('tab');
+    const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill('app://settings/');
+    await address.press('Enter');
+    await waitForPage(browser, (url) => url.startsWith('app://settings'));
+    const settingsAddress = await address.inputValue();
+    await shell.getByRole('button', { name: 'New tab' }).click();
+    await expect(tabs).toHaveCount(2);
+    await expect(address).toHaveValue('');
+    // What the strip shows once it rendered the clicks, before an answer of the browser can come.
+    const shown = await shell.evaluate(async () => {
+      const host = document.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>(
+        'app-shell',
+      );
+      const [first, second] = host?.shadowRoot?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [];
+      if (host === null || first === undefined || second === undefined) {
+        throw new Error('The tab strip is missing');
+      }
+      first.click();
+      await host.updateComplete;
+      const chosen = first.getAttribute('aria-selected');
+      // The address bar and the toolbar follow the strip, so what is typed goes to that tab.
+      const field = host.shadowRoot?.querySelector<HTMLInputElement>('.field input');
+      const typedTo = field?.value;
+      second.querySelector<HTMLElement>('.close')?.click();
+      await host.updateComplete;
+      return { chosen, typedTo, closing: second.hasAttribute('data-closing') };
+    });
+    expect(shown).toEqual({ chosen: 'true', typedTo: settingsAddress, closing: true });
+    await expect(tabs).toHaveCount(1);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => surfaceOffset(shell)).toBe('0 0 0 0');
+    // A click on the active tab, and a new tab of the shortcut right after: the strip shows the
+    // new tab as the active one with the state that brings it.
+    await tabs.first().click();
+    await pressNative(browser, 'T', ['primary']);
+    const selected = await shell.evaluate(async () => {
+      const host = document.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>(
+        'app-shell',
+      );
+      const strip = (): HTMLElement[] => [
+        ...(host?.shadowRoot?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
+      ];
+      while (strip().length < 2) {
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      await host?.updateComplete;
+      return strip().map((tab) => tab.getAttribute('aria-selected'));
+    });
+    expect(selected).toEqual(['false', 'true']);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('animates tabs that open and close, but not when the system asks for reduced motion', async () => {
   const browser = await launch();
   try {
