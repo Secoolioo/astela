@@ -263,6 +263,14 @@ test('pauses, resumes and cancels a download, and downloads it again', async () 
       browser.shell.getByRole('button', { name: 'Downloads (1 running)' }),
     ).toBeVisible();
     const downloads = await openList(browser);
+    // The list takes the focus, so that the keyboard reaches its buttons from there.
+    await expect
+      .poll(() =>
+        downloads.evaluate(
+          (dialog) => (dialog.getRootNode() as ShadowRoot).activeElement === dialog,
+        ),
+      )
+      .toBe(true);
     const item = downloads.getByRole('listitem').first();
     await item.getByRole('button', { name: 'Pause: large.bin' }).click();
     await expect(item).toContainText('Paused');

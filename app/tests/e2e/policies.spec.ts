@@ -262,6 +262,15 @@ test('shows sleeping tabs as managed when a policy sets them', async () => {
     await expect(after.locator('option:checked')).toHaveText('5 minutes');
     await expect(after).toBeDisabled();
     await expect(page.getByText('Managed by your organization')).toHaveCount(2);
+    // The link gives the focus to the row of the setting, as its switch takes none.
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-row="tabs.sleep"]')
+          .first()
+          .evaluate((row) => (row.getRootNode() as ShadowRoot).activeElement === row),
+      )
+      .toBe(true);
   } finally {
     removePolicies(policies);
     await browser.close();
