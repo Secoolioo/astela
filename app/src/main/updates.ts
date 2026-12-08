@@ -1,5 +1,6 @@
 import { app, net } from 'electron';
-import { join } from 'node:path';
+import { accessSync, constants } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Logger } from '../kernel/logging/logger.ts';
 import type { Clock } from '../kernel/time/clock.ts';
 import type { PolicyService } from '../domain/policy/policy-service.ts';
@@ -17,6 +18,7 @@ import {
   updateMode,
   type UpdateEngine,
   type UpdateHooks,
+  type UpdateServiceOptions,
 } from '../domain/updates/update-service.ts';
 import { UpdateController } from '../domain/updates/update-controller.ts';
 import { parseVersion } from '../domain/updates/version.ts';
@@ -46,6 +48,34 @@ export interface UpdateDependencies {
  */
 export function startUpdates(deps: UpdateDependencies): UpdateController {
   return new UpdateController(deps.policies, () => createUpdateService(deps));
+}
+
+/**
+ * Why people cannot replace the app of macOS that runs, if they cannot; the log then says so.
+ * Squirrel installs an update without the password of an administrator only when they can
+ * write to the app and to its folder, which they may not where IT installed the browser for
+ * every user. Nobody can write to a read-only volume, such as the disk image or the copy that
+ * macOS runs of an app opened where it was downloaded (App Translocation), where the error is
+ * `EROFS`. Only the error tells the two apart, as an external drive that people can write to
+ * is below `/Volumes` too.
+ * @param exe - The executable of the browser, in `Contents/MacOS` of the app.
+ * @param logger - Logger.
+ */
+function readOnlyReason(exe: string, logger: Logger): UpdateServiceOptions['readOnly'] {
+  const bundle = join(exe, '..', '..', '..');
+  try {
+    accessSync(bundle, constants.W_OK);
+    accessSync(dirname(bundle), constants.W_OK);
+    return undefined;
+  } catch (error: unknown) {
+    logger.info('The browser does not update itself, as it cannot write to its app or its folder', {
+      app: bundle,
+      error: String(error),
+    });
+    return error instanceof Error && 'code' in error && error.code === 'EROFS'
+      ? 'volume'
+      : 'permissions';
+  }
 }
 
 /**
@@ -133,6 +163,7 @@ export function createUpdateService(deps: UpdateDependencies): UpdateService {
   const service = new UpdateService(lazyEngine, clock, logger.child('updates'), {
     mode,
     installType,
+    readOnly: installType === 'mac' ? readOnlyReason(app.getPath('exe'), logger) : undefined,
     hasKeys: verifier.hasKeys,
     periodMinutes:
       policies.mandatoryValue(AutoUpdateCheckPeriodMinutes) ?? defaultCheckPeriodMinutes,

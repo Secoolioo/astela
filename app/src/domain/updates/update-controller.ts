@@ -53,9 +53,10 @@ export class UpdateController implements Disposable {
 
   /**
    * Installs an update that the current service downloaded, while the browser exits.
-   * @returns Whether an installation started.
+   * @returns Resolves with whether an installation started, once it can go on without the
+   *   browser.
    */
-  installOnExit(): boolean {
+  installOnExit(): Promise<boolean> {
     return this.current.installOnExit();
   }
 

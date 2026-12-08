@@ -851,6 +851,28 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
       pictureInPicture?.focused(window);
     },
     onPrivateWindowsClosed: forgetPrivate,
+    // Windows ends the browser without quitting it after the end of its session, as at a
+    // sign-out or a shutdown: the browser writes what it keeps as Windows asks, and the session
+    // once more as it ends, when only what the browser does at once still runs.
+    onSessionEnd: (ending) => {
+      if (!ending) {
+        void import('./shutdown.ts').then(({ saveForSessionEnd }) =>
+          saveForSessionEnd({
+            logger,
+            settings: store,
+            sessions: sessionStore,
+            windows,
+            web: webSessions,
+          }),
+        );
+        return;
+      }
+      try {
+        sessionStore.endNow(windows.snapshot({ fresh: true }));
+      } catch (error: unknown) {
+        logger.error('The session could not be written as Windows ended it', error);
+      }
+    },
     holdsPrivateClose: (window) => downloads?.holdsPrivateClose(window) === true,
     // The shortcut shows the downloads button first; the shell opens the list at it.
     showDownloads: (window) =>
@@ -1245,9 +1267,14 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     startWindows === undefined
       ? windows.open(showSetup ? pageUrl('setup') : startLinks.shift())
       : windows.restore(startWindows, regroup, respace);
+  // Once the browser quits, it opens no window any more, also not while it still waits to exit,
+  // as for an update on macOS: the window would be gone a moment later, and the session of the
+  // quit is written already.
+  let quitting = false;
   // Later links open in the window used last, which comes to the front, also without links;
   // without a window, the first link opens one.
   openLinks = (links) => {
+    if (quitting) return;
     const [link, ...more] = links;
     // Links from other apps never open in private windows.
     const used = windows.lastUsedOf(false);
@@ -1303,7 +1330,9 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
       .then(({ macMenuBar, runFromMenuBar }) =>
         Menu.setApplicationMenu(
           macMenuBar(
-            (command) => runFromMenuBar(windows, command, openPrivateWindow, () => updates),
+            (command) => {
+              if (!quitting) runFromMenuBar(windows, command, openPrivateWindow, () => updates);
+            },
             shortcuts,
             {
               palette: settings.get(CommandPaletteSetting),
@@ -1414,12 +1443,11 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
   timer.unref();
 
   app.on('activate', () => {
-    if (windows.all.length === 0) windows.open();
+    if (!quitting && windows.all.length === 0) windows.open();
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
-  let quitting = false;
   app.on('before-quit', (event) => {
     if (quitting) return;
     quitting = true;

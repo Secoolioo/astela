@@ -15,7 +15,11 @@ async function shutDownInstalls(): Promise<boolean> {
     logger: new SinkLogger(new RingBufferLogSink(), clock, { scope: 'test' }),
     clock,
     settings: { flush: () => Promise.resolve() },
-    sessions: { schedule: () => undefined, flush: () => Promise.resolve() },
+    sessions: {
+      schedule: () => undefined,
+      flush: () => Promise.resolve(),
+      dispose: () => undefined,
+    },
     windows: { snapshot: () => ({ windows: [] }), dispose: () => undefined },
     web: [
       {

@@ -65,6 +65,13 @@ const { FakeUpdater } = await vi.hoisted(async () => {
 // The provider of the signed feed extends electron-updater's, which the fake never makes.
 vi.mock('electron-updater', () => ({ autoUpdater: new FakeUpdater(), Provider: Object }));
 
+/** Squirrel, the updater of macOS, which takes the downloaded file once asked. */
+const squirrel = await vi.hoisted(async () => {
+  const { EventEmitter } = await import('node:events');
+  return Object.assign(new EventEmitter(), { checkForUpdates: vi.fn() });
+});
+vi.mock('electron', () => ({ autoUpdater: squirrel }));
+
 const updater = autoUpdater as unknown as InstanceType<typeof FakeUpdater>;
 
 /** An engine whose feed offers a version, as the engine of one update service. */
@@ -137,6 +144,26 @@ describe('createElectronUpdaterEngine', () => {
     updater.finish();
     await foreign;
     await expect(download).rejects.toMatchObject({ code: 'mismatch' });
+  });
+
+  it('hands the update to Squirrel on macOS at the exit, and waits until it has it', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      let handed = false;
+      const install = Promise.resolve(engineFor('0.7.7').install()).then(() => (handed = true));
+      expect(squirrel.checkForUpdates).toHaveBeenCalledOnce();
+      await settle();
+      expect(handed).toBe(false);
+      // An error of Squirrel reaches electron-updater too, which must not throw it.
+      updater.emit('error', new Error('forwarded'));
+      squirrel.emit('update-downloaded');
+      await install;
+      expect(handed).toBe(true);
+      expect(updater.listenerCount('error')).toBe(0);
+    } finally {
+      if (platform !== undefined) Object.defineProperty(process, 'platform', platform);
+    }
   });
 
   it('starts no download that was cancelled before its turn', async () => {

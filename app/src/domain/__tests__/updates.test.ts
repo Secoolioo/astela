@@ -309,6 +309,14 @@ describe('UpdateService', () => {
       kind: 'disabled',
       reason: 'install-type',
     });
+    // An installation that people cannot write to gets its updates from IT too.
+    expect(make({ installType: 'mac', readOnly: 'permissions' }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'install-type',
+    });
+    expect(make({ installType: 'mac', readOnly: undefined }).service.state).toEqual({
+      kind: 'idle',
+    });
     const { service, engine } = make({ hasKeys: false });
     expect(service.state).toEqual({ kind: 'disabled', reason: 'no-keys' });
     expect(await service.check()).toEqual(service.state);
@@ -316,6 +324,26 @@ describe('UpdateService', () => {
     expect(engine.checks).toBe(0);
     expect(['nsis', 'mac', 'appimage'].every((t) => updatesItself(t as 'nsis'))).toBe(true);
     expect(updatesItself('deb')).toBe(false);
+  });
+
+  it('is disabled where it runs from a read-only volume, until people move it', async () => {
+    // An app of macOS that runs from its disk image, or from the read-only copy of App
+    // Translocation, updates once people move it to Applications.
+    const { service, engine } = make({ installType: 'mac', readOnly: 'volume' });
+    expect(service.state).toEqual({ kind: 'disabled', reason: 'location' });
+    expect(await service.check()).toEqual(service.state);
+    service.start();
+    expect(engine.checks).toBe(0);
+    // Moving it would not bring updates that a policy turned off, or that the build cannot
+    // verify.
+    expect(make({ mode: 'off', installType: 'mac', readOnly: 'volume' }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'policy',
+    });
+    expect(make({ installType: 'mac', readOnly: 'volume', hasKeys: false }).service.state).toEqual({
+      kind: 'disabled',
+      reason: 'no-keys',
+    });
   });
 
   it('checks 30 to 60 seconds after start, downloads and installs on exit', async () => {
@@ -337,7 +365,7 @@ describe('UpdateService', () => {
     expect(await service.check()).toEqual({ kind: 'ready', version: '0.2.0' });
     clock.advance(500 * minute);
     expect(engine.checks).toBe(1);
-    expect(service.installOnExit()).toBe(true);
+    await expect(service.installOnExit()).resolves.toBe(true);
     expect(engine.installs).toBe(1);
     service.dispose();
   });
@@ -354,7 +382,7 @@ describe('UpdateService', () => {
     await settle();
     expect(engine.checks).toBe(1);
     expect(service.state).toEqual({ kind: 'idle', lastCheckAt: 1_000_000 + 45_000 + 15 * minute });
-    expect(service.installOnExit()).toBe(false);
+    await expect(service.installOnExit()).resolves.toBe(false);
     engine.error = Object.assign(new Error('bad signature'), { code: 'signature' });
     clock.advance(240 * minute);
     await settle();
@@ -383,7 +411,7 @@ describe('UpdateService', () => {
       },
     });
     expect(await service.check()).toEqual({ kind: 'ready', version: '0.2.0' });
-    expect(service.installOnExit()).toBe(true);
+    await expect(service.installOnExit()).resolves.toBe(true);
     expect(calls).toEqual(['after 0.2.0', 'before 0.2.0']);
   });
 
@@ -417,7 +445,7 @@ describe('UpdateService', () => {
     service.dispose();
     expect(rollbackCancelled).toBe(true);
     expect(await run).toEqual({ kind: 'downloading', version: '0.2.0', percent: 100 });
-    expect(service.installOnExit()).toBe(false);
+    await expect(service.installOnExit()).resolves.toBe(false);
     expect(engine.installs).toBe(0);
 
     const held = make();
@@ -427,7 +455,7 @@ describe('UpdateService', () => {
     held.service.dispose();
     expect(held.engine.cancelledDownloads).toBe(1);
     expect(await download).toEqual({ kind: 'downloading', version: '0.2.0', percent: 50 });
-    expect(held.service.installOnExit()).toBe(false);
+    await expect(held.service.installOnExit()).resolves.toBe(false);
   });
 
   it('schedules nothing after dispose, also when a check was still running', async () => {
@@ -539,7 +567,7 @@ describe('UpdateController', () => {
     await set({ UpdatePolicy: 0 });
     expect(controller.state).toEqual({ kind: 'disabled', reason: 'policy' });
     expect(states.at(-1)).toBe('disabled');
-    expect(controller.installOnExit()).toBe(false);
+    await expect(controller.installOnExit()).resolves.toBe(false);
     expect(await controller.check()).toEqual({ kind: 'disabled', reason: 'policy' });
     clock.advance(48 * 60 * minute);
     await settle();
@@ -590,7 +618,7 @@ describe('UpdateController', () => {
     });
     expect(created()).toBe(3);
     expect(controller.state).toEqual({ kind: 'ready', version: '0.2.0' });
-    expect(controller.installOnExit()).toBe(true);
+    await expect(controller.installOnExit()).resolves.toBe(true);
     controller.dispose();
   });
 
@@ -607,12 +635,12 @@ describe('UpdateController', () => {
     expect(first.cancelledDownloads).toBe(1);
     // The new service finds its own update, from the next check on.
     expect(controller.state).toEqual({ kind: 'idle' });
-    expect(controller.installOnExit()).toBe(false);
+    await expect(controller.installOnExit()).resolves.toBe(false);
     clock.advance(45_000);
     await settle();
     expect(controller.state).toEqual({ kind: 'ready', version: '0.2.0' });
     expect(hooked).toEqual(['after 0.2.0']);
-    expect(controller.installOnExit()).toBe(true);
+    await expect(controller.installOnExit()).resolves.toBe(true);
     expect(first.installs).toBe(0);
     expect(engines[1]?.installs).toBe(1);
     controller.dispose();

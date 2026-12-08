@@ -1017,6 +1017,54 @@ function keptWindow(profile: string): unknown {
   return session.windows[0];
 }
 
+test('ends the full screen of a page with the shortcut, and the window leaves it with the page', async () => {
+  const browser = await launch();
+  try {
+    const url = `${server.origin}/opener.html`;
+    const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(url);
+    await address.press('Enter');
+    const page = await waitForPage(browser, (shown) => shown === url);
+    await browser.main.evaluate(async ({ webContents }, shown) => {
+      const contents = webContents.getAllWebContents().find((each) => each.getURL() === shown);
+      await contents?.executeJavaScript('document.body.requestFullscreen()', true);
+    }, url);
+    // A page's full screen on macOS is not the system's.
+    const covered = (): Promise<boolean | undefined> =>
+      browser.main.evaluate(({ BaseWindow }) => {
+        const window = BaseWindow.getAllWindows()[0];
+        return window && (window.isFullScreen() || window.isSimpleFullScreen());
+      });
+    await expect.poll(covered, { timeout: 15_000 }).toBe(true);
+    await pressNative(browser, mac ? 'F' : 'F11', mac ? ['control', 'primary'] : [], url);
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+    await expect.poll(covered, { timeout: 15_000 }).toBe(false);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('ends the full screen of a page with the shortcut also in a window that people put in full screen, which leaves it too', async () => {
+  const browser = await launch();
+  try {
+    const url = `${server.origin}/opener.html`;
+    const page = await open(browser, url);
+    await toggleFullScreen(browser);
+    await expect.poll(() => fullScreen(browser), { timeout: 15_000 }).toBe(true);
+    await browser.main.evaluate(async ({ webContents }, shown) => {
+      const contents = webContents.getAllWebContents().find((each) => each.getURL() === shown);
+      await contents?.executeJavaScript('document.body.requestFullscreen()', true);
+    }, url);
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+    // As in Chrome, the page does not stay in full screen over a window that has left it.
+    await pressNative(browser, mac ? 'F' : 'F11', mac ? ['control', 'primary'] : [], url);
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+    await expect.poll(() => fullScreen(browser), { timeout: 15_000 }).toBe(false);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('restores a window in full screen where it was', async () => {
   const browser = await launch();
   const { profile } = browser;

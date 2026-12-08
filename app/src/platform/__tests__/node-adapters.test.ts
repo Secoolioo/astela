@@ -434,6 +434,50 @@ describe('JsonFileSessionStore', () => {
     store.dispose();
   });
 
+  it('writes the session at once and marks a normal end as Windows ends its session', async () => {
+    const { JsonFileSessionStore } = await import('../node/session-store.ts');
+    const file = join(tempDir(), 'session.json');
+    const store = new JsonFileSessionStore(file, new ManualClock(), 1000);
+    await store.markRunning();
+    const one = {
+      version: 1 as const,
+      windows: [{ tabs: [{ url: 'https://a.example/', title: 'A' }], active: 0 }],
+    };
+    const two = {
+      version: 1 as const,
+      windows: [{ tabs: [{ url: 'https://b.example/', title: 'B' }], active: 0 }],
+    };
+    store.schedule(one);
+    // Windows ends the browser right after: nothing that waits runs then.
+    store.endNow(two);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(two);
+    expect(existsSync(`${file}.running`)).toBe(false);
+    // A write on its way writes the file itself, as two writes at once would mix.
+    const other = new JsonFileSessionStore(join(tempDir(), 'session.json'), new ManualClock());
+    other.schedule(one);
+    const writing = other.flush();
+    other.endNow(two);
+    await writing;
+    expect(await readBack(other)).toEqual({ data: one, unclean: false });
+    store.dispose();
+  });
+
+  it('takes no session to write once disposed, as after the session of a quit', async () => {
+    const { JsonFileSessionStore } = await import('../node/session-store.ts');
+    const clock = new ManualClock();
+    const file = join(tempDir(), 'session.json');
+    const store = new JsonFileSessionStore(file, clock, 1000, 30_000);
+    store.schedule(travelled('Quit'));
+    await store.flush();
+    store.dispose();
+    // Windows that close after it, or open while the browser still waits to exit.
+    store.schedule(travelled('Closing'));
+    store.scheduleLater(() => travelled('Opened'));
+    clock.advance(30_000);
+    await store.flush();
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(travelled('Quit'));
+  });
+
   it.runIf(posix)('lets only the user read the marker of a running browser', async () => {
     const { JsonFileSessionStore } = await import('../node/session-store.ts');
     const file = join(tempDir(), 'session.json');
