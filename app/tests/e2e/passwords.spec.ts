@@ -1,25 +1,75 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { launch, pressNative, shellState, waitForPage, type Browser } from './harness.ts';
 import { MachinePolicies } from './machine-policies.ts';
 
 const chromeFile = join(import.meta.dirname, 'fixtures', 'passwords-chrome.csv');
 const firefoxFile = join(import.meta.dirname, 'fixtures', 'passwords-firefox.csv');
 
+/** What the page says while no keyring protects the passwords. */
+const noKeyring =
+  'Astela does not save passwords here, because no keyring protects them. Make sure that GNOME Keyring or KDE Wallet runs and is unlocked, and restart Astela. On a desktop that Astela does not recognize, such as Sway or i3, start it with --password-store=gnome-libsecret, or with --password-store=kwallet6 or kwallet5 for KDE Wallet.';
+
 /** The backend of the key store that the browser reports; the test machine has none. */
 type Keyring = 'gnome_libsecret' | 'basic_text';
 
-/** Starts the browser with the key store that the test names, as a desktop with a keyring has. */
-function start(keyring: Keyring, profile?: string): Promise<Browser> {
+/** How a test starts the browser. */
+interface Start {
+  /** The profile of an earlier start. */
+  readonly profile?: string;
+  /**
+   * The computer whose keyring protects the data, `a` unless the test names another; the
+   * keyring of another computer does not open it, as after a move of the profile.
+   */
+  readonly computer?: string;
+  /**
+   * Whether the keyring is one by name only, as on a desktop whose keyring does not answer:
+   * Chromium then protects the data with its fixed key, as on the test machine.
+   */
+  readonly fixedKey?: boolean;
+}
+
+/**
+ * Starts the browser with the key store that the test names, as a desktop with a keyring has.
+ * The test machine has no keyring, so Chromium marks what it protects `v10`, for its fixed key;
+ * the faked keyring marks it `v11` instead, as a keyring does, followed by the computer, and
+ * opens only what it marked so.
+ */
+function start(keyring: Keyring, options: Start = {}): Promise<Browser> {
+  const mark =
+    keyring === 'basic_text' || options.fixedKey === true ? '' : `v11${options.computer ?? 'a'}`;
   return launch([], {
-    ...(profile === undefined ? {} : { profile }),
+    ...(options.profile === undefined ? {} : { profile: options.profile }),
     onMain: (main) =>
-      main.evaluate(({ safeStorage }, backend) => {
-        (safeStorage as { getSelectedStorageBackend: () => string }).getSelectedStorageBackend =
-          () => backend;
-      }, keyring),
+      main.evaluate(
+        ({ safeStorage }, [backend, keyringMark]) => {
+          (safeStorage as { getSelectedStorageBackend: () => string }).getSelectedStorageBackend =
+            () => backend;
+          if (keyringMark === '') return;
+          const encrypt = safeStorage.encryptStringAsync.bind(safeStorage);
+          const decrypt = safeStorage.decryptStringAsync.bind(safeStorage);
+          const tag = Buffer.from(keyringMark);
+          safeStorage.encryptStringAsync = async (text) =>
+            Buffer.concat([tag, (await encrypt(text)).subarray(3)]);
+          safeStorage.decryptStringAsync = (data) =>
+            data.subarray(0, tag.length).equals(tag)
+              ? decrypt(Buffer.concat([Buffer.from('v10'), data.subarray(tag.length)]))
+              : Promise.reject(new Error('Another keyring protected this'));
+        },
+        [keyring, mark] as const,
+      ),
   });
 }
 
@@ -64,6 +114,36 @@ function rows(page: Page): Locator {
   return page.getByRole('list', { name: 'Saved passwords' }).getByRole('listitem');
 }
 
+/** The rows of the data key in the vault of a profile: none, or one. */
+function storedKeys(profile: string): number {
+  const path = join(profile, 'data', 'vault.db');
+  if (!existsSync(path)) return 0;
+  const vault = new DatabaseSync(path, { timeout: 5000 });
+  try {
+    return Number(vault.prepare('SELECT count(*) AS keys FROM vault_key').get()?.['keys']);
+  } finally {
+    vault.close();
+  }
+}
+
+/**
+ * Gives the vault of a profile its data key as Chromium protects it with its fixed key alone,
+ * as a build without the check of the mark kept it where the keyring did not answer: the mark
+ * `v10` in place of the mark of the faked keyring of computer `a`.
+ */
+function keyUnderFixedKey(profile: string): void {
+  const vault = new DatabaseSync(join(profile, 'data', 'vault.db'), { timeout: 5000 });
+  try {
+    const wrapped = vault.prepare('SELECT wrapped FROM vault_key').get()?.['wrapped'];
+    if (!(wrapped instanceof Uint8Array)) throw new Error('The vault has no key');
+    vault
+      .prepare('UPDATE vault_key SET wrapped = ?')
+      .run(Buffer.concat([Buffer.from('v10'), wrapped.subarray('v11a'.length)]));
+  } finally {
+    vault.close();
+  }
+}
+
 /** The text of the files of the vault on disk: the database and its write-ahead log. */
 function vaultBytes(browser: Browser): Buffer {
   const base = join(browser.profile, 'data', 'vault.db');
@@ -77,6 +157,12 @@ test('imports the files of Chrome and Firefox, and lists, searches, shows, copie
   try {
     const page = await openSettings(browser);
     await expect(page.getByRole('heading', { name: 'Passwords', exact: true })).toBeVisible();
+    // The note claims no more than the key store gives.
+    await expect(
+      page.getByText(
+        'Saved passwords are encrypted with a key that the key store of your system protects. This page gets a password only when you show or edit it.',
+      ),
+    ).toBeVisible();
     await expect(page.getByText('No saved passwords.')).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Offer to save passwords' })).toBeChecked();
 
@@ -85,13 +171,13 @@ test('imports the files of Chrome and Firefox, and lists, searches, shows, copie
     await pickFile(browser, chromeFile);
     await page.getByRole('button', { name: 'Import…' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Imported:' })).toHaveText(
-      'Imported: 2 new, 0 updated, 0 already saved. Skipped: 1 that are not websites, 1 that are incomplete.',
+      'Imported: 2 new, 0 updated, 0 already saved. Skipped: 1 that are not websites, 1 that are incomplete, 0 whose website and user name come again later in the file.',
     );
     // Firefox's file: one login that Chrome's file has, which updates it, and one new one.
     await pickFile(browser, firefoxFile);
     await page.getByRole('button', { name: 'Import…' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Imported:' })).toHaveText(
-      'Imported: 1 new, 1 updated, 0 already saved. Skipped: 0 that are not websites, 0 that are incomplete.',
+      'Imported: 1 new, 1 updated, 0 already saved. Skipped: 0 that are not websites, 0 that are incomplete, 0 whose website and user name come again later in the file.',
     );
     const list = page.getByRole('list', { name: 'Saved passwords' });
     await expect(list.getByRole('listitem')).toHaveCount(3);
@@ -213,13 +299,12 @@ test('exports the passwords in the format of Chrome only after a warning, in a f
 });
 
 test('says why passwords are not saved while the system has no key store, and writes no vault', async () => {
+  test.skip(process.platform !== 'linux', 'Only Linux can be without a key store');
   const browser = await start('basic_text');
   try {
     const page = await openSettings(browser);
     await expect(page.getByRole('heading', { name: 'Passwords', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'no keyring' })).toContainText(
-      'Astela does not save passwords here, because this computer has no keyring that could protect them. Unlock the keyring of your desktop, or install one such as GNOME Keyring or KDE Wallet, and restart Astela.',
-    );
+    await expect(page.getByRole('status').filter({ hasText: 'no keyring' })).toHaveText(noKeyring);
     await expect(page.getByRole('button', { name: 'Import…' })).toHaveCount(0);
     await expect(page.getByRole('searchbox', { name: 'Search saved passwords' })).toHaveCount(0);
     expect(existsSync(join(browser.profile, 'data', 'vault.db'))).toBe(false);
@@ -260,6 +345,17 @@ test('keeps private windows from changing saved passwords', async () => {
     // The passwords can still be read there.
     await button(page, 'Show', 'ana · example.com').click();
     await expect(page.getByText('chrome-pw-1')).toBeVisible();
+    // Clearing browsing data there keeps them as well, and says so.
+    await page.getByRole('button', { name: 'Clear…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Clear browsing data' });
+    await dialog.getByLabel('Time range').selectOption('all');
+    await dialog.getByRole('checkbox', { name: 'Saved passwords' }).check();
+    await dialog.getByRole('button', { name: 'Clear data' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'cleared' })).toHaveText(
+      'The browsing data is cleared, but not the saved passwords: private windows do not change them. Open this page in a regular window to clear them.',
+    );
+    await regular.reload();
+    await expect(rows(regular)).toHaveCount(2);
   } finally {
     await browser.close();
   }
@@ -279,7 +375,7 @@ test('turns the offer to save off and locks it with the policy PasswordManagerEn
     await expect(rows(page)).toHaveCount(2);
     await first.close({ keepProfile: true });
     policies.set({ PasswordManagerEnabled: false });
-    const second = await start('gnome_libsecret', profile);
+    const second = await start('gnome_libsecret', { profile });
     try {
       const again = await openSettings(second);
       const offer = again.getByRole('switch', { name: 'Offer to save passwords' });
@@ -309,10 +405,10 @@ test('clears the saved passwords with browsing data only when asked to', async (
     await pickFile(browser, chromeFile);
     await page.getByRole('button', { name: 'Import…' }).click();
     await expect(rows(page)).toHaveCount(2);
-    const clear = async (withPasswords: boolean): Promise<void> => {
+    const clear = async (withPasswords: boolean, range = 'all'): Promise<void> => {
       await page.getByRole('button', { name: 'Clear…' }).click();
       const dialog = page.getByRole('dialog', { name: 'Clear browsing data' });
-      await dialog.getByLabel('Time range').selectOption('all');
+      await dialog.getByLabel('Time range').selectOption(range);
       const box = dialog.getByRole('checkbox', { name: 'Saved passwords' });
       await expect(box).not.toBeChecked();
       if (withPasswords) await box.check();
@@ -327,7 +423,243 @@ test('clears the saved passwords with browsing data only when asked to', async (
     await clear(true);
     await page.reload();
     await expect(page.getByText('No saved passwords.')).toBeVisible();
+    // What a file brings in counts as saved now, whatever times the file gives, so the last
+    // hour covers the passwords of Firefox's file, which it says were saved years ago.
+    await pickFile(browser, firefoxFile);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await new Promise((done) => setTimeout(done, 1100));
+    await clear(true, 'hour');
+    await page.reload();
+    await expect(page.getByText('No saved passwords.')).toBeVisible();
   } finally {
     await browser.close();
+  }
+});
+
+test('saves no passwords where a keyring answers by its name alone, and Chromium protects their key with its fixed key', async () => {
+  test.skip(process.platform !== 'linux', 'Windows and macOS mark the key of the system v10');
+  const browser = await start('gnome_libsecret', { fixedKey: true });
+  try {
+    const page = await openSettings(browser);
+    await expect(page.getByText('No saved passwords.')).toBeVisible();
+    await pickFile(browser, chromeFile);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'no keyring' })).toHaveText(noKeyring);
+    expect(storedKeys(browser.profile)).toBe(0);
+    await page.reload();
+    await expect(page.getByText('No saved passwords.')).toBeVisible();
+  } finally {
+    await browser.close();
+  }
+});
+
+test('opens no saved passwords whose stored key has the fixed key of Chromium alone, and says why', async () => {
+  test.skip(process.platform !== 'linux', 'Windows and macOS mark the key of the system v10');
+  const first = await start('gnome_libsecret');
+  const profile = first.profile;
+  try {
+    const page = await openSettings(first);
+    await pickFile(first, chromeFile);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await first.close({ keepProfile: true });
+    keyUnderFixedKey(profile);
+    const second = await start('gnome_libsecret', { profile, fixedKey: true });
+    try {
+      const again = await openSettings(second);
+      await expect(again.getByRole('status').filter({ hasText: 'no keyring' })).toHaveText(
+        noKeyring,
+      );
+      await expect(rows(again)).toHaveCount(0);
+      await expect(again.getByRole('button', { name: 'Import…' })).toHaveCount(0);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('lets the saved passwords go when the key store no longer opens their key, and clears the other data all the same', async () => {
+  const first = await start('gnome_libsecret');
+  const profile = first.profile;
+  try {
+    const page = await openSettings(first);
+    await pickFile(first, chromeFile);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await first.close({ keepProfile: true });
+    // The profile moves to another computer, whose keyring does not open the key.
+    const second = await start('gnome_libsecret', { profile, computer: 'b' });
+    try {
+      const moved = await openSettings(second);
+      await expect(moved.getByRole('status').filter({ hasText: 'cannot be opened' })).toHaveText(
+        'The saved passwords cannot be opened now, because the key store of your system does not open their key. Unlock it or allow Astela to use it, and open this page again. If the key is lost, as after a move to another computer, clear them with Clear browsing data, All time and Saved passwords; then Astela saves passwords again.',
+      );
+      const cookies = (): Promise<number> =>
+        second.main.evaluate(async ({ session }) => {
+          return (await session.fromPartition('persist:default').cookies.get({})).length;
+        });
+      await second.main.evaluate(({ session }) =>
+        session.fromPartition('persist:default').cookies.set({
+          url: 'https://example.com/',
+          name: 'signed-in',
+          value: 'yes',
+          expirationDate: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      );
+      expect(await cookies()).toBe(1);
+      const clear = async (range: string): Promise<void> => {
+        await moved.getByRole('button', { name: 'Clear…' }).click();
+        const dialog = moved.getByRole('dialog', { name: 'Clear browsing data' });
+        await dialog.getByLabel('Time range').selectOption(range);
+        await dialog.getByRole('checkbox', { name: 'Saved passwords' }).check();
+        await dialog.getByRole('button', { name: 'Clear data' }).click();
+      };
+      // A time range needs the passwords opened, so they stay, but the cookies go.
+      await clear('hour');
+      await expect(moved.getByRole('alert').filter({ hasText: 'cleared' })).toHaveText(
+        'The browsing data is cleared, but not the saved passwords: a time range needs the key store of your system, which does not open them now. Unlock it and try again, or choose All time, which clears all saved passwords without it.',
+      );
+      expect(await cookies()).toBe(0);
+      // All time clears them without the key store, and then a new key protects new passwords.
+      await new Promise((done) => setTimeout(done, 1100));
+      await clear('all');
+      await expect(moved.getByRole('status').filter({ hasText: 'cleared' })).toHaveText(
+        'The browsing data is cleared.',
+      );
+      await moved.reload();
+      await expect(moved.getByText('No saved passwords.')).toBeVisible();
+      await pickFile(second, firefoxFile);
+      await moved.getByRole('button', { name: 'Import…' }).click();
+      await expect(rows(moved)).toHaveCount(2);
+      await button(moved, 'Show', 'ana · example.com').click();
+      await expect(moved.getByText('firefox-pw-1')).toBeVisible();
+    } finally {
+      await second.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('says in the dialog or on the page why an edit, an import or an export did not work', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'e2e-pw-failures-'));
+  const browser = await start('gnome_libsecret');
+  try {
+    const page = await openSettings(browser);
+    const tooLarge = page.getByRole('alert').filter({ hasText: 'too large' });
+    const said =
+      'This file is too large. Astela imports at most 20,000 passwords and 8 MB from one file; split it and import the parts one after the other.';
+    // More passwords than one file may bring.
+    const many = join(folder, 'many.csv');
+    writeFileSync(
+      many,
+      [
+        'url,username,password',
+        ...Array.from({ length: 20_001 }, (_, i) => `https://many.example,user${i},pw`),
+      ].join('\n'),
+    );
+    await pickFile(browser, many);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(tooLarge).toHaveText(said);
+
+    // A site and user name that come twice: the later line counts, and the page says so.
+    const twice = join(folder, 'twice.csv');
+    writeFileSync(
+      twice,
+      'url,username,password\nhttps://twice.example,ana,first\nhttps://twice.example,ana,second\n',
+    );
+    const imported = page.getByRole('status').filter({ hasText: 'Imported:' });
+    await pickFile(browser, twice);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(imported).toHaveText(
+      'Imported: 1 new, 0 updated, 0 already saved. Skipped: 0 that are not websites, 0 that are incomplete, 1 whose website and user name come again later in the file.',
+    );
+    // The browser takes two imports a second.
+    await new Promise((done) => setTimeout(done, 1100));
+    await pickFile(browser, twice);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(imported).toHaveText(
+      'Imported: 0 new, 0 updated, 1 already saved. Skipped: 0 that are not websites, 0 that are incomplete, 1 whose website and user name come again later in the file.',
+    );
+    await button(page, 'Show', 'ana · twice.example').click();
+    await expect(page.getByText('second', { exact: true })).toBeVisible();
+
+    // A file with more bytes than an import takes.
+    const big = join(folder, 'big.csv');
+    writeFileSync(
+      big,
+      `url,username,password,note\nhttps://big.example,ana,pw,${'x'.repeat(8_400_000)}\n`,
+    );
+    await new Promise((done) => setTimeout(done, 1100));
+    await pickFile(browser, big);
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await expect(tooLarge).toHaveText(said);
+
+    // The dialog of an edit says why it cannot save, and stays open.
+    await button(page, 'Edit', 'ana · twice.example').click();
+    const edit = page.getByRole('dialog', { name: 'Edit saved password' });
+    await edit.getByLabel('Website').fill('not a web address');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(edit.getByRole('alert')).toHaveText(
+      'The website must be a web address, and a password is needed.',
+    );
+    await edit.getByLabel('Website').fill('https://twice.example');
+    await edit.getByLabel('Note').fill('x'.repeat(8193));
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(edit.getByRole('alert')).toHaveText(
+      'This is too long. The website can have up to 2,048 characters, the user name up to 1,024, the password up to 1,024 and the note up to 8,192.',
+    );
+    await edit.getByRole('button', { name: 'Cancel' }).click();
+    await expect(edit).toBeHidden();
+
+    // An export that fails says so, and leaves no file with the passwords behind.
+    const exports = join(folder, 'exports');
+    mkdirSync(join(exports, 'taken'), { recursive: true });
+    await saveTo(browser, join(exports, 'taken'));
+    await page.getByRole('button', { name: 'Export…' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Export' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'did not work' })).toHaveText(
+      'That did not work. Try again.',
+    );
+    expect(readdirSync(exports)).toEqual(['taken']);
+    expect(readdirSync(join(exports, 'taken'))).toEqual([]);
+  } finally {
+    await browser.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('takes a copied password off the clipboard when the browser quits within the minute', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'e2e-pw-clipboard-'));
+  const cleared = join(folder, 'cleared');
+  try {
+    const browser = await start('gnome_libsecret');
+    try {
+      const page = await openSettings(browser);
+      await pickFile(browser, chromeFile);
+      await page.getByRole('button', { name: 'Import…' }).click();
+      await button(page, 'Copy password', 'ana · example.com').click();
+      await expect
+        .poll(() => browser.main.evaluate(({ clipboard }) => clipboard.readText()))
+        .toBe('chrome-pw-1');
+      // The system takes the clipboard away with a browser that quits, so the browser notes in
+      // a file when it clears the clipboard.
+      await browser.main.evaluate(({ clipboard }, file) => {
+        const fs = process.getBuiltinModule('node:fs');
+        const clear = clipboard.clear.bind(clipboard);
+        clipboard.clear = () => {
+          fs.writeFileSync(file, 'cleared');
+          clear();
+        };
+      }, cleared);
+    } finally {
+      await browser.close();
+    }
+    expect(existsSync(cleared)).toBe(true);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

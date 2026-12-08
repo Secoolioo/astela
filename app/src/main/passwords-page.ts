@@ -9,19 +9,18 @@ import {
   UpdatePassword,
   type PasswordFailure,
 } from '../shared/ipc/passwords-contracts.ts';
+import type { PasswordsKept } from '../shared/ipc/settings-contracts.ts';
 import { folded, matchesAll, searchWords } from '../shared/search-text.ts';
 import type { SettingsService } from '../domain/settings/settings-service.ts';
 import type { DataClient } from '../platform/electron/data-service-client.ts';
 import type { WindowManager } from '../platform/electron/browser-window.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
+import { copyPassword } from './copied-password.ts';
 import { PasswordsOfferToSaveSetting } from './core-settings.ts';
 import type { PasswordVault, WriteContext } from './passwords.ts';
 
 /** The most entries that the list returns. */
 const listLimit = 5000;
-
-/** How long a copied password stays on the clipboard, in milliseconds. */
-const clipboardMs = 60_000;
 
 /**
  * Whether a request comes from the settings page itself, where the passwords section is.
@@ -40,8 +39,10 @@ export interface PasswordsHandle {
   /**
    * Clears the passwords that were saved or changed since a time, as clearing browsing data does.
    * @param since - The time in milliseconds since 1970; 0 for all.
+   * @param sender - The page that asks; the page of a private window clears nothing.
+   * @returns Why the passwords were kept, or `undefined` once they are cleared.
    */
-  clearSince(since: number): Promise<void>;
+  clearSince(since: number, sender: WebContents): Promise<PasswordsKept | undefined>;
 }
 
 /**
@@ -96,6 +97,7 @@ export function connectPasswords(
     const base = {
       privateWindow: contextOf(sender).privateWindow,
       savingAllowed: active.savingAllowed(),
+      linux: process.platform === 'linux',
     };
     if (!active.keyStorePresent()) return { ...base, state: 'no-key-store' as const, items: [] };
     try {
@@ -144,16 +146,8 @@ export function connectPasswords(
   router.handle(CopyPassword, async ({ id, field }, { sender }) => {
     const result = await guarded(sender, async (active) => (await active.get(id))?.[field]);
     if (typeof result !== 'string') return { copied: false };
-    await clipboard.writeText(result);
-    // The clipboard is cleared when it still holds what was copied from here; the timer does
-    // not keep the browser from quitting.
-    if (field === 'password') {
-      setTimeout(() => {
-        void clipboard.readText().then((text) => {
-          if (text === result) clipboard.clear();
-        });
-      }, clipboardMs).unref();
-    }
+    if (field === 'password') await copyPassword(result);
+    else await clipboard.writeText(result);
     return { copied: true };
   });
   router.handle(ImportPasswords, async (_request, { sender }) => {
@@ -186,5 +180,15 @@ export function connectPasswords(
         : ({ ok: false, error: 'canceled' } as const);
     }),
   );
-  return { clearSince: async (since) => (await vault()).clearSince(since) };
+  return {
+    clearSince: async (since, sender) => {
+      const { VaultError } = await import('./passwords.ts');
+      try {
+        return (await (await vault()).clearSince(since, contextOf(sender))) ? undefined : 'private';
+      } catch (error) {
+        if (error instanceof VaultError) return error.kind;
+        throw error;
+      }
+    },
+  };
 }

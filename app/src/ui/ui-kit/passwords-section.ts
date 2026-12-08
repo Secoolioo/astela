@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
+import { passwordFieldLimits } from '../../shared/password-limits.ts';
 import type { MessageKey, Translator } from '../i18n/i18n.ts';
 import type { PageBridge } from './settings-client.ts';
 
@@ -15,6 +16,8 @@ interface Listing {
   readonly state: 'ready' | 'no-key-store' | 'unreadable';
   readonly privateWindow: boolean;
   readonly savingAllowed: boolean;
+  /** Whether the system is Linux, whose key store is the keyring of the desktop. */
+  readonly linux: boolean;
   readonly items: readonly Item[];
 }
 
@@ -64,6 +67,7 @@ function listingOf(value: unknown): Listing | undefined {
     state,
     privateWindow: value['privateWindow'] === true,
     savingAllowed: value['savingAllowed'] !== false,
+    linux: value['linux'] === true,
     items: value['items'].filter(isItem),
   };
 }
@@ -100,6 +104,7 @@ export class PasswordsSection extends LitElement {
     draft: { state: true },
     pending: { state: true },
     message: { state: true },
+    editError: { state: true },
     busy: { state: true },
   };
 
@@ -113,6 +118,12 @@ export class PasswordsSection extends LitElement {
     }
     .note {
       color: var(--text-2);
+    }
+    .error {
+      color: var(--danger);
+    }
+    .error:empty {
+      display: none;
     }
     .tools {
       display: flex;
@@ -229,6 +240,8 @@ export class PasswordsSection extends LitElement {
   /** The entry that waits for the answer to the question to delete it. */
   declare pending: Item | undefined;
   declare message: Message | undefined;
+  /** Why the edit could not be saved, which the dialog of the edit shows. */
+  declare editError: string | undefined;
   declare busy: boolean;
   bridge: PageBridge | undefined;
   i18n: Translator | undefined;
@@ -242,6 +255,7 @@ export class PasswordsSection extends LitElement {
     this.draft = undefined;
     this.pending = undefined;
     this.message = undefined;
+    this.editError = undefined;
     this.busy = false;
   }
 
@@ -281,27 +295,33 @@ export class PasswordsSection extends LitElement {
     this.message = { text, alert };
   }
 
-  private fail(error: string): void {
+  /** The text for a reason that a call gives. */
+  private failure(error: string): string {
     const known: Readonly<Record<string, MessageKey>> = {
       invalid: 'passwords.error.invalid',
       duplicate: 'passwords.error.duplicate',
       missing: 'passwords.error.missing',
       file: 'passwords.error.file',
+      tooLarge: 'passwords.error.tooLarge',
       private: 'passwords.error.private',
       policy: 'passwords.error.policy',
-      'no-key-store': 'passwords.noKeyStore',
+      // Only a keyring of Linux is missing for good; elsewhere, the key store refused.
+      'no-key-store':
+        this.listing?.linux === false ? 'passwords.keyStoreRefused' : 'passwords.noKeyStore',
       unreadable: 'passwords.unreadable',
     };
-    this.say(this.t(known[error] ?? 'passwords.error.failed'), true);
+    return this.t(known[error] ?? 'passwords.error.failed');
+  }
+
+  private fail(error: string): void {
+    this.say(this.failure(error), true);
   }
 
   protected override render(): TemplateResult | typeof nothing {
     const listing = this.listing;
     if (listing === undefined) return nothing;
     if (listing.state !== 'ready') {
-      return html`<p class="note" role="status">
-        ${this.t(listing.state === 'no-key-store' ? 'passwords.noKeyStore' : 'passwords.unreadable')}
-      </p>`;
+      return html`<p class="note" role="status">${this.failure(listing.state)}</p>`;
     }
     const writes = !listing.privateWindow;
     const query = this.query.trim();
@@ -418,11 +438,15 @@ export class PasswordsSection extends LitElement {
     const draft = this.draft;
     const field = (name: keyof Draft, value: string): void => {
       if (this.draft !== undefined) this.draft = { ...this.draft, [name]: value };
+      this.editError = undefined;
     };
     return html`<dialog
       id="edit"
       aria-labelledby="edit-title"
-      @close=${() => (this.draft = undefined)}
+      @close=${() => {
+        this.draft = undefined;
+        this.editError = undefined;
+      }}
     >
       <form method="dialog" @submit=${(event: SubmitEvent) => void this.saveDraft(event)}>
         <h3 id="edit-title">${this.t('passwords.editTitle')}</h3>
@@ -466,6 +490,7 @@ export class PasswordsSection extends LitElement {
             @input=${(event: Event) => field('note', fieldText(event))}
           ></textarea>
         </label>
+        <p role="alert" class="error">${this.editError ?? ''}</p>
         <div class="buttons">
           <button type="button" @click=${() => this.dialog('#edit')?.close()}>
             ${this.t('passwords.cancel')}
@@ -557,10 +582,25 @@ export class PasswordsSection extends LitElement {
     event.preventDefault();
     const draft = this.draft;
     if (draft === undefined) return;
-    const result: unknown = await this.bridge?.invoke('settings.updatePassword', draft);
-    const error = failureOf(result);
+    // The browser takes no longer text, so the page says what fits instead of sending it.
+    const names = ['origin', 'username', 'password', 'note'] as const;
+    if (names.some((name) => draft[name].length > passwordFieldLimits[name])) {
+      const number = new Intl.NumberFormat(this.i18n?.language);
+      this.editError = this.t(
+        'passwords.error.tooLong',
+        Object.fromEntries(names.map((name) => [name, number.format(passwordFieldLimits[name])])),
+      );
+      return;
+    }
+    let error: string | undefined;
+    try {
+      error = failureOf(await this.bridge?.invoke('settings.updatePassword', draft));
+    } catch {
+      error = 'failed';
+    }
     if (error !== undefined) {
-      this.fail(error);
+      // The dialog stays open and says why, as the rest of the page is out of reach behind it.
+      this.editError = this.failure(error);
       return;
     }
     this.dialog('#edit')?.close();
@@ -607,9 +647,12 @@ export class PasswordsSection extends LitElement {
           unchanged: count('unchanged'),
           notWeb: count('notWeb'),
           invalid: count('invalid'),
+          repeated: count('repeated'),
         }),
       );
       await this.load();
+    } catch {
+      this.fail('failed');
     } finally {
       this.busy = false;
     }
@@ -636,6 +679,9 @@ export class PasswordsSection extends LitElement {
           ),
         }),
       );
+    } catch {
+      // The browser wrote no file, and no part of one.
+      this.fail('failed');
     } finally {
       this.busy = false;
     }

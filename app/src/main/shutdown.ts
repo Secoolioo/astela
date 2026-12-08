@@ -7,6 +7,7 @@ import type { DataClient } from '../platform/electron/data-service-client.ts';
 import type { JsonFileSessionStore } from '../platform/node/session-store.ts';
 import type { JsonFileSettingsStore } from '../platform/node/json-settings-store.ts';
 import type { UpdateService } from '../domain/updates/update-service.ts';
+import { forgetCopiedPassword } from './copied-password.ts';
 import { relaunching } from './relaunch.ts';
 
 /** What the browser keeps and closes when it quits. */
@@ -31,9 +32,10 @@ export interface ShutdownDependencies {
 
 /**
  * Shuts the browser down: saves the settings, the session with the page states of now, such as
- * scroll positions, the storage and the cookies of web pages, waiting for them up to the time
- * limit of the lifecycle, then closes the windows and the data service, and installs an update
- * that is ready. Once the session is written, the browser marks that it quit normally.
+ * scroll positions, the storage and the cookies of web pages, and clears a copied password
+ * from the clipboard, waiting for them up to the time limit of the lifecycle, then closes the
+ * windows and the data service, and installs an update that is ready. Once the session is
+ * written, the browser marks that it quit normally.
  * @param dependencies - What to keep and to close.
  */
 export async function shutDown(dependencies: ShutdownDependencies): Promise<void> {
@@ -59,6 +61,8 @@ export async function shutDown(dependencies: ShutdownDependencies): Promise<void
       each.flushStorageData();
       e.join(each.cookies.flushStore(), 'cookies');
     }
+    // A password copied less than a minute ago leaves the clipboard with the browser.
+    e.join(forgetCopiedPassword(), 'clipboard');
   });
   await lifecycle.shutdown('quit');
   // A window that fails to close must not keep the browser from quitting.

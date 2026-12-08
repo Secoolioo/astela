@@ -1,3 +1,4 @@
+import { passwordFieldLimits } from '../../shared/password-limits.ts';
 import { CsvError, formatCsv, parseCsv } from './csv.ts';
 
 /** A saved password with everything that the vault keeps of it. Times are in milliseconds since 1970. */
@@ -9,7 +10,11 @@ export interface PasswordEntry {
   readonly password: string;
   readonly note: string;
   readonly created: number;
-  /** When the password or the note changed last. */
+  /**
+   * When the entry came into this browser or its password or note changed last; an import
+   * counts as such a change, whatever time the file gives, so clearing a time range removes
+   * what was imported in it.
+   */
   readonly changed: number;
   /** When the password was last filled in or copied; 0 when never. */
   readonly lastUsed: number;
@@ -18,15 +23,14 @@ export interface PasswordEntry {
 /** What people type or import for an entry. */
 export type PasswordFields = Pick<PasswordEntry, 'origin' | 'username' | 'password' | 'note'>;
 
-/** A password from a file of another browser, with the times that the file gives. */
+/**
+ * A password from a file of another browser, with the times of its creation and last use that
+ * the file gives.
+ */
 export interface Login extends PasswordFields {
   readonly created?: number;
-  readonly changed?: number;
   readonly lastUsed?: number;
 }
-
-/** The longest text of each field that the vault keeps. */
-export const fieldLimits = { origin: 2048, username: 1024, password: 1024, note: 8192 } as const;
 
 /** The most entries that one file brings in. */
 export const maxImportedLogins = 20_000;
@@ -54,10 +58,10 @@ export function originOf(address: string): string | undefined {
 export function fieldsFit(fields: PasswordFields): boolean {
   return (
     fields.password !== '' &&
-    fields.origin.length <= fieldLimits.origin &&
-    fields.username.length <= fieldLimits.username &&
-    fields.password.length <= fieldLimits.password &&
-    fields.note.length <= fieldLimits.note
+    fields.origin.length <= passwordFieldLimits.origin &&
+    fields.username.length <= passwordFieldLimits.username &&
+    fields.password.length <= passwordFieldLimits.password &&
+    fields.note.length <= passwordFieldLimits.note
   );
 }
 
@@ -108,7 +112,6 @@ export function readLoginsCsv(text: string): ReadLogins {
   if (rows.length > maxImportedLogins) return { ok: false, error: 'tooMany' };
   const note = column('note', 'notes');
   const created = column('timecreated');
-  const changed = column('timepasswordchanged');
   const lastUsed = column('timelastused');
   const logins: Login[] = [];
   let notWeb = 0;
@@ -132,15 +135,10 @@ export function readLoginsCsv(text: string): ReadLogins {
       invalid += 1;
       continue;
     }
-    const times = {
-      created: timeOf(row[created]),
-      changed: timeOf(row[changed]),
-      lastUsed: timeOf(row[lastUsed]),
-    };
+    const times = { created: timeOf(row[created]), lastUsed: timeOf(row[lastUsed]) };
     logins.push({
       ...fields,
       ...(times.created === undefined ? {} : { created: times.created }),
-      ...(times.changed === undefined ? {} : { changed: times.changed }),
       ...(times.lastUsed === undefined ? {} : { lastUsed: times.lastUsed }),
     });
   }
@@ -178,6 +176,8 @@ export interface MergeResult {
   readonly updated: number;
   /** Passwords that the vault holds already as the file has them. */
   readonly unchanged: number;
+  /** Lines whose site and user name come again later in the file, which were left out. */
+  readonly repeated: number;
 }
 
 /** The key that makes two entries the same: the site and the user name. */
@@ -189,7 +189,8 @@ export function entryKey(fields: Pick<PasswordFields, 'origin' | 'username'>): s
  * Merges imported passwords into the saved ones. A password for a site and user name that the
  * vault holds already updates that entry instead of making a second one: it takes the new
  * password, keeps its note when the file has none, and keeps the earlier creation and use.
- * Repeats within the file collapse the same way, the later line winning.
+ * Of the lines of the file for the same site and user name, the last one counts, and the others
+ * are counted as repeated. Every entry that the import adds or changes is marked as changed now.
  * @param saved - The entries of the vault.
  * @param logins - The passwords of the file.
  * @param now - The current time.
@@ -202,46 +203,43 @@ export function mergeLogins(
   newId: () => string,
 ): MergeResult {
   const byKey = new Map(saved.map((entry) => [entryKey(entry), entry]));
-  const savedIds = new Set(saved.map((entry) => entry.id));
-  const touched = new Map<string, PasswordEntry>();
-  const unchanged = new Set<string>();
-  for (const login of logins) {
-    const key = entryKey(login);
+  const last = new Map(logins.map((login) => [entryKey(login), login]));
+  const put: PasswordEntry[] = [];
+  let added = 0;
+  for (const [key, login] of last) {
     const found = byKey.get(key);
-    let next: PasswordEntry;
     if (found === undefined) {
-      const created = login.created ?? now;
-      next = {
+      added += 1;
+      put.push({
         id: newId(),
         origin: login.origin,
         username: login.username,
         password: login.password,
         note: login.note,
-        created,
-        changed: login.changed ?? created,
+        created: login.created ?? now,
+        changed: now,
         lastUsed: login.lastUsed ?? 0,
-      };
-    } else {
-      const samePassword = found.password === login.password;
-      const sameNote = login.note === '' || found.note === login.note;
-      if (samePassword && sameNote) {
-        if (!touched.has(found.id)) unchanged.add(found.id);
-        continue;
-      }
-      next = {
+      });
+    } else if (
+      found.password !== login.password ||
+      (login.note !== '' && found.note !== login.note)
+    ) {
+      put.push({
         ...found,
         password: login.password,
         note: login.note === '' ? found.note : login.note,
-        changed: samePassword ? found.changed : (login.changed ?? now),
+        changed: now,
         created: Math.min(found.created, login.created ?? found.created),
         lastUsed: Math.max(found.lastUsed, login.lastUsed ?? 0),
-      };
-      unchanged.delete(found.id);
+      });
     }
-    byKey.set(key, next);
-    touched.set(next.id, next);
   }
-  const put = [...touched.values()];
-  const added = put.filter((entry) => !savedIds.has(entry.id)).length;
-  return { put, added, updated: put.length - added, unchanged: unchanged.size };
+  const updated = put.length - added;
+  return {
+    put,
+    added,
+    updated,
+    unchanged: last.size - added - updated,
+    repeated: logins.length - last.size,
+  };
 }

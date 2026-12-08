@@ -32,7 +32,8 @@ export interface KeyStore {
    * Reads a text that {@link KeyStore.wrap} protected.
    * @param wrapped - The protected bytes.
    * @returns The text, and whether the key store asks to protect it again.
-   * @throws If the key store cannot open it, as while the keyring is locked.
+   * @throws If the key store cannot open it, as while the keyring is locked; a
+   *   {@link VaultError} when no key store protects it.
    */
   unwrap(wrapped: Uint8Array): Promise<{ readonly plain: string; readonly again: boolean }>;
 }
@@ -71,6 +72,15 @@ export interface ImportSummary {
   readonly added: number;
   readonly updated: number;
   readonly unchanged: number;
+  /** Lines whose site and user name come again later in the file, which counts the last. */
+  readonly repeated: number;
+}
+
+/** A data key that the key store opened, with its text and whether to protect it again. */
+interface OpenedKey {
+  readonly key: Uint8Array;
+  readonly plain: string;
+  readonly again: boolean;
 }
 
 /** What the vault seals of an entry; the id is the additional data of the seal, not part of it. */
@@ -216,8 +226,8 @@ export class PasswordVault {
     return this.exclusive(async () => {
       const refusal = this.refusal(context, true);
       if (refusal !== undefined) return { refused: refusal };
-      const merged = await this.merge(logins);
-      return { added: merged.added, updated: merged.updated, unchanged: merged.unchanged };
+      const { added, updated, unchanged, repeated } = await this.merge(logins);
+      return { added, updated, unchanged, repeated };
     });
   }
 
@@ -285,18 +295,24 @@ export class PasswordVault {
    * Removes the entries that were saved or changed since a time, as clearing browsing data
    * does. Everything goes without opening a single entry, so it works without the key store.
    * @param since - The time in milliseconds since 1970; 0 for all.
+   * @param context - Where the call comes from.
+   * @returns Whether the call was allowed.
+   * @throws VaultError If a time range needs the entries opened, and the key store is missing
+   *   or does not open the data key.
    */
-  clearSince(since: number): Promise<void> {
+  clearSince(since: number, context: WriteContext): Promise<boolean> {
     return this.exclusive(async () => {
+      if (this.refusal(context, false) !== undefined) return false;
       if (since <= 0) {
         await this.data.call('vaultRemove');
-        return;
+        return true;
       }
       const recent = (await this.all()).filter((entry) => entry.changed >= since);
       await this.data.call(
         'vaultRemove',
         recent.map((entry) => entry.id),
       );
+      return true;
     });
   }
 
@@ -333,7 +349,8 @@ export class PasswordVault {
 
   /**
    * The data key, from memory or opened with the key store.
-   * @param create - Whether to make a key when the vault has none yet.
+   * @param create - Whether to make a key when the vault has none yet, or has one that the key
+   *   store does not open while no entry needs it.
    */
   private async dataKey(create: boolean): Promise<Uint8Array | undefined> {
     if (this.key !== undefined) return this.key;
@@ -341,23 +358,20 @@ export class PasswordVault {
     let wrapped = await this.data.call('vaultKey');
     if (wrapped === null) {
       if (!create) return undefined;
-      try {
-        wrapped = await this.keys.wrap(Buffer.from(newDataKey()).toString('base64'));
-      } catch {
-        throw new VaultError('no-key-store', 'The key store cannot protect the data key');
-      }
       // A key that another start stored first wins, so no entry is sealed with a lost key.
-      wrapped = await this.data.call('vaultStoreKey', wrapped);
+      wrapped = await this.data.call('vaultStoreKey', await this.wrapNewKey());
     }
-    let opened: Awaited<ReturnType<KeyStore['unwrap']>>;
+    let opened: OpenedKey;
     try {
-      opened = await this.keys.unwrap(wrapped);
-    } catch {
-      throw new VaultError('unreadable', 'The key store does not open the data key');
-    }
-    const key = new Uint8Array(Buffer.from(opened.plain, 'base64'));
-    if (key.length !== dataKeyLength) {
-      throw new VaultError('unreadable', 'The stored data key has the wrong length');
+      opened = await this.openKey(wrapped);
+    } catch (error) {
+      // A key that the key store no longer opens, as after a move to another computer or a new
+      // keyring, is of no use once no entry needs it, so a new one takes its place; clearing all
+      // passwords is the way out. While entries need it, it stays: a locked keyring opens it
+      // again once it is unlocked.
+      if (!create || (await this.data.call('vaultRows')).length > 0) throw error;
+      wrapped = await this.data.call('vaultStoreKey', await this.wrapNewKey(), true);
+      opened = await this.openKey(wrapped);
     }
     if (opened.again) {
       try {
@@ -366,7 +380,36 @@ export class PasswordVault {
         // The old wrapping still opens; the next start asks again.
       }
     }
-    this.key = key;
-    return key;
+    this.key = opened.key;
+    return opened.key;
+  }
+
+  /** Makes a new data key and protects it with the key store. */
+  private async wrapNewKey(): Promise<Uint8Array> {
+    try {
+      return await this.keys.wrap(Buffer.from(newDataKey()).toString('base64'));
+    } catch {
+      throw new VaultError('no-key-store', 'The key store cannot protect the data key');
+    }
+  }
+
+  /**
+   * Opens a protected data key with the key store.
+   * @param wrapped - The data key as the key store protected it.
+   * @throws VaultError If the key store does not open it, or it is no data key.
+   */
+  private async openKey(wrapped: Uint8Array): Promise<OpenedKey> {
+    let opened: Awaited<ReturnType<KeyStore['unwrap']>>;
+    try {
+      opened = await this.keys.unwrap(wrapped);
+    } catch (error) {
+      if (error instanceof VaultError) throw error;
+      throw new VaultError('unreadable', 'The key store does not open the data key');
+    }
+    const key = new Uint8Array(Buffer.from(opened.plain, 'base64'));
+    if (key.length !== dataKeyLength) {
+      throw new VaultError('unreadable', 'The stored data key has the wrong length');
+    }
+    return { key, ...opened };
   }
 }

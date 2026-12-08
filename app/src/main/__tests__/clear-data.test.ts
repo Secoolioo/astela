@@ -107,7 +107,7 @@ describe('clearBrowsingData', () => {
     const vault = {
       clearSince: (since: number) => {
         cleared.push(['passwords', since]);
-        return Promise.resolve();
+        return Promise.resolve(undefined);
       },
     };
     const base = { history: false, cookies: false, cache: false } as const;
@@ -119,5 +119,45 @@ describe('clearBrowsingData', () => {
       ['passwords', now - 24 * 60 * 60 * 1000],
       ['passwords', 0],
     ]);
+  });
+
+  it('clears cookies, site data and the cache before the saved passwords, and says why these were kept', async () => {
+    const { data, web, cleared } = fakes();
+    const vault = {
+      clearSince: (since: number) => {
+        cleared.push(['passwords', since]);
+        return Promise.resolve('unreadable' as const);
+      },
+    };
+    const kept = await clearBrowsingData(
+      { range: 'hour', history: true, cookies: true, cache: true, passwords: true },
+      data,
+      web,
+      100_000_000,
+      vault,
+    );
+    expect(kept).toBe('unreadable');
+    expect(cleared.map(([what]) => what)).toEqual([
+      'clearHistorySince',
+      'storage',
+      'sign-ins',
+      'cache',
+      'passwords',
+    ]);
+  });
+
+  it('has cleared cookies, site data and the cache when the saved passwords fail', async () => {
+    const { data, web, cleared } = fakes();
+    const vault = { clearSince: () => Promise.reject(new Error('The vault failed')) };
+    await expect(
+      clearBrowsingData(
+        { range: 'all', history: false, cookies: true, cache: true, passwords: true },
+        data,
+        web,
+        5,
+        vault,
+      ),
+    ).rejects.toThrow('The vault failed');
+    expect(cleared.map(([what]) => what)).toEqual(['storage', 'sign-ins', 'cache']);
   });
 });

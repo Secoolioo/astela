@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { passwordFieldLimits } from '../password-limits.ts';
 import { defineRequest } from './contract.ts';
 
 const Id = v.pipe(v.string(), v.minLength(1), v.maxLength(100));
@@ -19,8 +20,10 @@ export const PasswordFailure = v.picklist([
   // The system has no key store, or it does not open the data key now.
   'no-key-store',
   'unreadable',
-  // A file that is not a file of passwords, or too large.
+  // A file that is not a file of passwords.
   'file',
+  // A file with more passwords or more bytes than one import takes.
+  'tooLarge',
   'canceled',
 ]);
 
@@ -52,16 +55,18 @@ export const ListPasswords = defineRequest({
     privateWindow: v.boolean(),
     // Whether an organization allows new passwords.
     savingAllowed: v.boolean(),
+    // Whether the system is Linux, where the key store is the keyring of the desktop.
+    linux: v.boolean(),
     items: v.array(PasswordItem),
   }),
   capability: 'page:settings',
 });
 
 const Fields = {
-  origin: v.pipe(v.string(), v.maxLength(2048)),
-  username: v.pipe(v.string(), v.maxLength(1024)),
-  password: v.pipe(v.string(), v.maxLength(1024)),
-  note: v.pipe(v.string(), v.maxLength(8192)),
+  origin: v.pipe(v.string(), v.maxLength(passwordFieldLimits.origin)),
+  username: v.pipe(v.string(), v.maxLength(passwordFieldLimits.username)),
+  password: v.pipe(v.string(), v.maxLength(passwordFieldLimits.password)),
+  note: v.pipe(v.string(), v.maxLength(passwordFieldLimits.note)),
 };
 
 /** Opens one saved password, with the password itself, to show or to edit it. */
@@ -111,8 +116,8 @@ export const RemovePasswords = defineRequest({
 
 /**
  * Copies the user name or the password of a saved password to the clipboard without the page
- * ever holding it. A copied password leaves the clipboard after a minute, unless something
- * else was copied since.
+ * ever holding it. A copied password leaves the clipboard after a minute, or when the browser
+ * quits before, unless something else was copied since.
  */
 export const CopyPassword = defineRequest({
   channel: 'settings.copyPassword',
@@ -136,6 +141,8 @@ export const ImportPasswords = defineRequest({
       notWeb: Count,
       // Lines without a usable address or password.
       invalid: Count,
+      // Lines whose site and user name come again later in the file, which counts the last.
+      repeated: Count,
     }),
     v.strictObject({ ok: v.literal(false), error: PasswordFailure }),
   ]),

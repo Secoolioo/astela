@@ -80,6 +80,14 @@ const chrome = [
   'broken,not an address,eli,pw,',
 ].join('\n');
 
+/** A file of Chrome's columns with a number of lines of passwords. */
+function fileOfLines(count: number): string {
+  return [
+    'url,username,password',
+    ...Array.from({ length: count }, (_, i) => `https://a.example,u${i},p`),
+  ].join('\n');
+}
+
 describe('readLoginsCsv', () => {
   it('reads the file of Chrome, Edge, Brave, Vivaldi and Opera', () => {
     const read = readLoginsCsv(chrome);
@@ -94,7 +102,7 @@ describe('readLoginsCsv', () => {
     });
   });
 
-  it('reads the file of Firefox with its times in milliseconds', () => {
+  it('reads the file of Firefox with its times of creation and use in milliseconds', () => {
     const read = readLoginsCsv(
       [
         '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"',
@@ -111,7 +119,6 @@ describe('readLoginsCsv', () => {
           password: 'pw1',
           note: '',
           created: 1_700_000_000_000,
-          changed: 1_700_000_050_000,
           lastUsed: 1_700_000_100_000,
         },
         {
@@ -166,6 +173,11 @@ describe('readLoginsCsv', () => {
     expect(readLoginsCsv('')).toEqual({ ok: false, error: 'columns' });
     expect(readLoginsCsv('url,username,password\n"open')).toEqual({ ok: false, error: 'csv' });
   });
+
+  it('reads at most 20,000 lines of passwords', () => {
+    expect(readLoginsCsv(fileOfLines(20_000))).toMatchObject({ ok: true });
+    expect(readLoginsCsv(fileOfLines(20_001))).toEqual({ ok: false, error: 'tooMany' });
+  });
 });
 
 const saved = (over: Partial<PasswordEntry>): PasswordEntry => ({
@@ -195,11 +207,11 @@ const ids = (): (() => string) => {
 };
 
 describe('mergeLogins', () => {
-  it('adds passwords of sites and user names that are new, with the times of the file', () => {
+  it('adds passwords of sites and user names that are new, with the creation and use of the file, changed now', () => {
     const merged = mergeLogins(
       [saved({})],
       [
-        login({ username: 'bo', created: 500, changed: 600, lastUsed: 700 }),
+        login({ username: 'bo', created: 500, lastUsed: 700 }),
         login({ origin: 'https://other.example' }),
       ],
       9000,
@@ -214,7 +226,7 @@ describe('mergeLogins', () => {
           password: 'new',
           note: '',
           created: 500,
-          changed: 600,
+          changed: 9000,
           lastUsed: 700,
         },
         {
@@ -231,16 +243,27 @@ describe('mergeLogins', () => {
       added: 2,
       updated: 0,
       unchanged: 0,
+      repeated: 0,
     });
   });
 
   it('updates the entry of the same site and user name instead of making a second one', () => {
-    const merged = mergeLogins([saved({})], [login({ created: 100, changed: 8000 })], 9000, ids());
+    const merged = mergeLogins([saved({})], [login({ created: 100 })], 9000, ids());
     expect(merged.added).toBe(0);
     expect(merged.updated).toBe(1);
     expect(merged.put).toEqual([
-      saved({ password: 'new', changed: 8000, created: 100, note: 'kept', lastUsed: 3000 }),
+      saved({ password: 'new', changed: 9000, created: 100, note: 'kept', lastUsed: 3000 }),
     ]);
+  });
+
+  it('marks an entry whose note alone the file changes as changed now', () => {
+    const merged = mergeLogins(
+      [saved({ password: 'new' })],
+      [login({ note: 'from file' })],
+      9000,
+      ids(),
+    );
+    expect(merged.put).toEqual([saved({ password: 'new', note: 'from file', changed: 9000 })]);
   });
 
   it('takes the note of the file when it has one, and keeps the saved one when it has none', () => {
@@ -257,19 +280,24 @@ describe('mergeLogins', () => {
       9000,
       ids(),
     );
-    expect(merged).toEqual({ put: [], added: 0, updated: 0, unchanged: 1 });
+    expect(merged).toEqual({ put: [], added: 0, updated: 0, unchanged: 1, repeated: 1 });
   });
 
-  it('collapses repeats within the file, the later line winning', () => {
-    const merged = mergeLogins(
-      [],
-      [login({ password: 'first' }), login({ password: 'second' })],
-      9000,
-      ids(),
-    );
+  it('takes the last line of the file for a site and user name, and counts the others', () => {
+    const file = [login({ password: 'first' }), login({ password: 'second' })];
+    const merged = mergeLogins([], file, 9000, ids());
     expect(merged.added).toBe(1);
     expect(merged.updated).toBe(0);
+    expect(merged.repeated).toBe(1);
     expect(merged.put.map((entry) => entry.password)).toEqual(['second']);
+    // The same file once more changes nothing.
+    expect(mergeLogins(merged.put, file, 9500, ids())).toEqual({
+      put: [],
+      added: 0,
+      updated: 0,
+      unchanged: 1,
+      repeated: 1,
+    });
   });
 
   it('treats user names that differ in case, or sites with another port, as different entries', () => {

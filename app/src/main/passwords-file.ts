@@ -35,7 +35,10 @@ export type PickedLogins =
       readonly notWeb: number;
       readonly invalid: number;
     }
-  | { readonly ok: false; readonly error: Extract<PasswordFailure, 'file' | 'canceled'> };
+  | {
+      readonly ok: false;
+      readonly error: Extract<PasswordFailure, 'file' | 'tooLarge' | 'canceled'>;
+    };
 
 /**
  * Lets the user pick a CSV file of another browser and reads its passwords.
@@ -55,9 +58,10 @@ export async function pickLogins(sender: WebContents): Promise<PickedLogins> {
   const path = filePaths[0];
   if (canceled || path === undefined) return { ok: false, error: 'canceled' };
   try {
-    if ((await stat(path)).size > largestFile) return { ok: false, error: 'file' };
+    if ((await stat(path)).size > largestFile) return { ok: false, error: 'tooLarge' };
     const read = readLoginsCsv(await readFile(path, 'utf8'));
-    return read.ok ? read : { ok: false, error: 'file' };
+    if (read.ok) return read;
+    return { ok: false, error: read.error === 'tooMany' ? 'tooLarge' : 'file' };
   } catch {
     return { ok: false, error: 'file' };
   }

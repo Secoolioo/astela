@@ -149,8 +149,20 @@ export const ChooseDownloadFolder = defineRequest({
 export const clearRanges = ['hour', 'day', 'week', 'month', 'all'] as const;
 
 /**
+ * Why clearing browsing data kept the saved passwords: a private window asked, which never
+ * changes them, or the key store of the system does not open them now, which a time range
+ * needs.
+ */
+export const PasswordsKept = v.picklist(['private', 'no-key-store', 'unreadable']);
+
+/** Why clearing browsing data kept the saved passwords. */
+export type PasswordsKept = v.InferOutput<typeof PasswordsKept>;
+
+/**
  * Clears browsing data: the history and the saved passwords of a time range, and all cookies
- * and site data, and the cache, of web pages in regular windows.
+ * and site data, and the cache, of web pages in regular windows. The saved passwords come
+ * last, so a key store that does not open them never keeps the other kinds from being cleared;
+ * the answer says why they were kept, if they were.
  */
 export const ClearBrowsingData = defineRequest({
   channel: 'settings.clearData',
@@ -161,7 +173,7 @@ export const ClearBrowsingData = defineRequest({
     cache: v.boolean(),
     passwords: v.optional(v.boolean()),
   }),
-  response: v.null(),
+  response: v.strictObject({ passwordsKept: v.optional(PasswordsKept) }),
   capability: 'page:settings',
   ratePerSecond: 1,
 });

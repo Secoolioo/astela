@@ -6,6 +6,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,6 +70,52 @@ describe('atomic writes', () => {
       usual,
     ]);
   });
+
+  it('removes its temporary file when the write fails, as it would hold exported passwords', async () => {
+    const dir = tempDir();
+    // A folder where the file is to go makes the last step fail, after all was written; Windows
+    // calls that a lack of permission.
+    mkdirSync(join(dir, 'passwords.csv'));
+    await expect(writeFileAtomic(join(dir, 'passwords.csv'), 'secret')).rejects.toThrow(
+      /EISDIR|EPERM|EACCES/,
+    );
+    expect(() => writeFileAtomicSync(join(dir, 'passwords.csv'), 'secret')).toThrow(
+      /EISDIR|EPERM|EACCES/,
+    );
+    expect(readdirSync(dir)).toEqual(['passwords.csv']);
+  });
+
+  // Windows may refuse a rename while another one replaces the same file, as it does when a
+  // program holds the file open.
+  it.runIf(posix)('writes the same file twice at once', async () => {
+    const dir = tempDir();
+    await Promise.all([
+      writeFileAtomic(join(dir, 'x.json'), 'first'),
+      writeFileAtomic(join(dir, 'x.json'), 'second'),
+    ]);
+    expect(['first', 'second']).toContain(readFileSync(join(dir, 'x.json'), 'utf8'));
+    expect(readdirSync(dir)).toEqual(['x.json']);
+  });
+
+  it.runIf(posix)(
+    'never writes through a file or link that was put at the name of its temporary file',
+    async () => {
+      const dir = tempDir();
+      const target = join(dir, 'passwords.csv');
+      writeFileSync(join(dir, 'other'), 'other');
+      const uuid = vi.spyOn(crypto, 'randomUUID').mockReturnValue('0-0-0-0-0');
+      try {
+        for (const name of [`${target}.${process.pid}.tmp`, `${target}.0-0-0-0-0.tmp`]) {
+          symlinkSync(join(dir, 'other'), name);
+        }
+        await writeFileAtomic(target, 'secret').catch(() => undefined);
+        expect(() => writeFileAtomicSync(target, 'secret')).toThrow(/EEXIST/);
+      } finally {
+        uuid.mockRestore();
+      }
+      expect(readFileSync(join(dir, 'other'), 'utf8')).toBe('other');
+    },
+  );
 });
 
 const record = (n: number) => ({

@@ -40,6 +40,7 @@ import {
 } from '../shared/shortcuts.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import { expandFolder } from './download-folder.ts';
+import type { PasswordsHandle } from './passwords-page.ts';
 
 /** The policies that turn commands off, and with them their shortcuts. */
 const shortcutPolicies: ReadonlySet<string> = new Set([
@@ -145,7 +146,7 @@ export function connectSettingsPage(
     readonly data: Pick<DataClient, 'call'>;
     readonly web: () => readonly Session[];
     readonly forgetTabHistories: () => Promise<void>;
-    readonly passwords: { clearSince(since: number): Promise<void> };
+    readonly passwords: Pick<PasswordsHandle, 'clearSince'>;
   },
   shortcuts: {
     readonly table: () => ReadonlyMap<string, WindowCommand>;
@@ -293,16 +294,16 @@ export function connectSettingsPage(
   router.handle(ClearBrowsingData, async (request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page clears data');
     const { clearBrowsingData } = await import('./clear-data.ts');
-    await clearBrowsingData(
+    const passwordsKept = await clearBrowsingData(
       request,
       browsingData.data,
       browsingData.web(),
       Date.now(),
-      browsingData.passwords,
+      { clearSince: (since) => browsingData.passwords.clearSince(since, sender) },
     );
     // Entries carry no time, so only clearing all of the history clears the tabs' histories.
     if (request.history && request.range === 'all') await browsingData.forgetTabHistories();
-    return null;
+    return passwordsKept === undefined ? {} : { passwordsKept };
   });
   router.handle(RestartBrowser, (_request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page restarts the browser');

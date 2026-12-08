@@ -3,22 +3,26 @@ import { VaultDatabase } from '../../platform/data/vault-db.ts';
 import type { DataClient } from '../../platform/electron/data-service-client.ts';
 import { PasswordVault, VaultError } from '../passwords.ts';
 
-/** A key store that wraps by reversing the bytes, and can be switched off or locked. */
+/**
+ * A key store that wraps by reversing the bytes after the name of its computer, and can be
+ * switched off or locked; it opens only what it wrapped on its own computer.
+ */
 class FakeKeys {
   present = true;
   locked = false;
   again = false;
   wraps = 0;
+  computer = 'a';
   wrap(plain: string): Promise<Uint8Array> {
     this.wraps += 1;
-    return Promise.resolve(Buffer.from(Buffer.from(plain).toReversed()));
+    return Promise.resolve(Buffer.from(Buffer.from(this.computer + plain).toReversed()));
   }
   unwrap(wrapped: Uint8Array): Promise<{ plain: string; again: boolean }> {
-    if (this.locked) return Promise.reject(new Error('locked'));
-    return Promise.resolve({
-      plain: Buffer.from(Buffer.from(wrapped).toReversed()).toString(),
-      again: this.again,
-    });
+    const text = Buffer.from(Buffer.from(wrapped).toReversed()).toString();
+    if (this.locked || !text.startsWith(this.computer)) {
+      return Promise.reject(new Error('locked'));
+    }
+    return Promise.resolve({ plain: text.slice(this.computer.length), again: this.again });
   }
 }
 
@@ -165,8 +169,31 @@ describe('PasswordVault', () => {
       ],
       regular,
     );
-    expect(summary).toEqual({ added: 1, updated: 1, unchanged: 0 });
+    expect(summary).toEqual({ added: 1, updated: 1, unchanged: 0, repeated: 1 });
     expect(await vault.all()).toHaveLength(2);
+  });
+
+  it('marks what an import adds or changes as changed now, so clearing its time removes it', async () => {
+    const { vault, time } = setup();
+    await vault.save(site, regular);
+    time.now = 10 * 60 * 60 * 1000;
+    // A file of Firefox gives the times of the other browser.
+    const old = { created: 500, lastUsed: 600 };
+    await vault.importLogins(
+      [
+        { ...site, origin: 'https://example.com', password: 'changed', ...old },
+        { ...site, origin: 'https://other.example', ...old },
+      ],
+      regular,
+    );
+    expect(
+      (await vault.all()).map(({ created, changed, lastUsed }) => [created, changed, lastUsed]),
+    ).toEqual([
+      [500, time.now, 600],
+      [500, time.now, 600],
+    ]);
+    await vault.clearSince(time.now - 60 * 60 * 1000, regular);
+    expect(await vault.all()).toEqual([]);
   });
 
   it('never saves without a key store, and says so', async () => {
@@ -176,6 +203,57 @@ describe('PasswordVault', () => {
     expect(vault.keyStorePresent()).toBe(false);
     keys.present = true;
     expect(await vault.all()).toEqual([]);
+  });
+
+  it('says that no key store protects the key when the key store says so', async () => {
+    const { vault, db } = setup();
+    await vault.save(site, regular);
+    const again = new PasswordVault(
+      {
+        call: (m: string, ...p: unknown[]) =>
+          Promise.resolve(Reflect.apply(Reflect.get(db, m), db, p)),
+      } as unknown as DataClient,
+      {
+        present: () => true,
+        wrap: () => Promise.reject(new Error('no keyring')),
+        unwrap: () => Promise.reject(new VaultError('no-key-store', 'No keyring protects it')),
+      },
+    );
+    await expect(again.all()).rejects.toMatchObject({ kind: 'no-key-store' });
+    await expect(again.importLogins([site], regular)).rejects.toMatchObject({
+      kind: 'no-key-store',
+    });
+    expect(db.vaultRows()).toHaveLength(1);
+  });
+
+  it('replaces a key that the key store no longer opens once no entry needs it', async () => {
+    const { vault, db, keys } = setup();
+    await vault.save(site, regular);
+    const stored = db.vaultKey();
+    // The profile moved to another computer, whose key store does not open the key.
+    keys.computer = 'b';
+    const moved = (): PasswordVault =>
+      new PasswordVault(
+        {
+          call: (m: string, ...p: unknown[]) =>
+            Promise.resolve(Reflect.apply(Reflect.get(db, m), db, p)),
+        } as unknown as DataClient,
+        { present: () => true, wrap: (p) => keys.wrap(p), unwrap: (w) => keys.unwrap(w) },
+      );
+    const there = moved();
+    await expect(there.all()).rejects.toMatchObject({ kind: 'unreadable' });
+    // While entries need the key, it stays, as a locked keyring opens it again later.
+    await expect(there.importLogins([site], regular)).rejects.toMatchObject({
+      kind: 'unreadable',
+    });
+    expect(db.vaultKey()).toEqual(stored);
+    // Clearing all passwords needs no key, and then a new key takes the place of the old one.
+    expect(await there.clearSince(0, regular)).toBe(true);
+    expect(await there.importLogins([{ ...site, password: 'new' }], regular)).toMatchObject({
+      added: 1,
+    });
+    expect(db.vaultKey()).not.toEqual(stored);
+    expect((await moved().all()).map((entry) => entry.password)).toEqual(['new']);
   });
 
   it('reports a key store that does not open the key, and keeps the entries', async () => {
@@ -234,11 +312,19 @@ describe('PasswordVault', () => {
     await vault.save(site, regular);
     time.now = 5000;
     await vault.save({ ...site, username: 'bo' }, regular);
-    await vault.clearSince(3000);
+    expect(await vault.clearSince(3000, regular)).toBe(true);
     expect((await vault.all()).map((entry) => entry.username)).toEqual(['ana']);
     keys.present = false;
-    await vault.clearSince(0);
+    await vault.clearSince(0, regular);
     keys.present = true;
     expect(await vault.all()).toEqual([]);
+  });
+
+  it('clears nothing for a private window', async () => {
+    const { vault } = setup();
+    await vault.save(site, regular);
+    expect(await vault.clearSince(0, { privateWindow: true })).toBe(false);
+    expect(await vault.clearSince(1, { privateWindow: true })).toBe(false);
+    expect(await vault.all()).toHaveLength(1);
   });
 });
