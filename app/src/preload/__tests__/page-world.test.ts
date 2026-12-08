@@ -55,8 +55,11 @@ function electronPrompt(): unknown {
   return Object.defineProperty(notSupported.bind(undefined), 'name', { value: 'prompt' });
 }
 
-/** A `prompt()` that a page gives a window itself, such as one with a dialog of its own. */
-const ownPrompt = (): string => 'own';
+/**
+ * A `prompt()` that a page gives a window itself, such as one with a dialog of its own; it is
+ * named `prompt`, as Electron's is, so only its text tells it apart.
+ */
+const ownPrompt = { prompt: (): string => 'own' }.prompt;
 
 /** Throws, as a window of another origin does at every look at what it holds. */
 function refuse(): never {
@@ -378,6 +381,7 @@ describe('givePrompt', () => {
     givePrompt(ask, true);
     // The page gave it through the name of the frame, or the frame got it from its own preload,
     // as one that loads its document in srcdoc or from an address does.
+    expect(ownPrompt.name).toBe('prompt');
     for (const protocol of ['about:', 'https:']) {
       const inner = windowOf(protocol);
       inner.prompt = ownPrompt;
