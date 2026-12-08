@@ -164,6 +164,16 @@ describe('urlFilters', () => {
     expect(blocked(['*'], [], 'chrome://gpu/')).toBe(true);
   });
 
+  it('blocks the sources of pages by their own addresses, as Chrome does', () => {
+    const source = 'view-source:https://example.com/';
+    expect(blocked(['view-source:*'], [], source)).toBe(true);
+    expect(blocked(['view-source:*'], [], 'https://example.com/')).toBe(false);
+    // The address of a source has no host: `*` blocks it, and the host of the page in the
+    // allowlist does not let it through, but `view-source:*` does.
+    expect(blocked(['*'], ['example.com'], source)).toBe(true);
+    expect(blocked(['*'], ['example.com', 'view-source:*'], source)).toBe(false);
+  });
+
   it('blocks blobs by the address inside them', () => {
     expect(blocked(['example.com'], [], 'blob:https://example.com/0c3f1d6b')).toBe(true);
     expect(blocked(['example.com'], [], 'blob:https://example.org/0c3f1d6b')).toBe(false);

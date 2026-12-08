@@ -18,6 +18,7 @@ import {
   historyMoves,
   memoryLimits,
   trimHistory,
+  type HistoryLimits,
 } from '../../domain/tabs/tab-history.ts';
 import { stepHistory } from '../../domain/tabs/history-steps.ts';
 import type { SleepMode, TabId } from '../../domain/tabs/tab-service.ts';
@@ -280,15 +281,28 @@ function sleep(host: WindowHost, id: TabId, mode: SleepMode): boolean {
   // The browser tries a tab that stays awake again only after another while.
   if (mode === 'auto') host.triedAt.set(id, host.now());
   if (entry === undefined || tab === undefined || !canSleep(host, id, mode)) return false;
-  const history = window.historyOf(id, true);
-  const kept = history === undefined ? undefined : trimHistory(history, memoryLimits);
   // The page is not asked whether it may close: Electron would give it a user gesture to ask
   // (ADR 0053). A page with changes that people typed stays awake by itself instead.
-  putToSleep(host, id, entry, {
-    url: (kept === undefined ? undefined : currentEntry(kept)?.url) ?? tab.url,
-    history: kept,
-  });
+  putToSleep(host, id, entry, dormantOf(tab.url, window.historyOf(id, true), memoryLimits));
   return true;
+}
+
+/**
+ * What a tab keeps once its view closes: its history within limits, and the address of the
+ * entry that it shows. The entries of a page source hold the address of the page, and Chromium
+ * restores no source, so a tab that shows one keeps no history and loads its source again.
+ * @param url - The address of the tab.
+ * @param history - The history of the tab.
+ * @param limits - What the history keeps.
+ */
+function dormantOf(
+  url: string,
+  history: TabHistory | undefined,
+  limits: HistoryLimits,
+): DormantTab {
+  const source = /^view-source:/i.test(url);
+  const kept = history === undefined || source ? undefined : trimHistory(history, limits);
+  return { url: (kept === undefined ? undefined : currentEntry(kept)?.url) ?? url, history: kept };
 }
 
 /**
@@ -683,8 +697,7 @@ function renewView(host: WindowHost, id: TabId, history: TabHistory | undefined)
   const { tabs } = host.window;
   const tab = tabs.get(id);
   if (tab === undefined || tabs.shown.includes(id)) return;
-  const plain = history && trimHistory(history, { ...memoryLimits, pageState: 0, tabPageState: 0 });
-  const dormant = { url: (plain && currentEntry(plain)?.url) ?? tab.url, history: plain };
+  const dormant = dormantOf(tab.url, history, { ...memoryLimits, pageState: 0, tabPageState: 0 });
   const entry = host.entries.get(id);
   if (entry === undefined) host.dormant.set(id, dormant);
   else putToSleep(host, id, entry, dormant);

@@ -41,6 +41,32 @@ describe('tab history', () => {
     expect(viewKindOf('data:text/html,hi')).toBeUndefined();
     expect(viewKindOf('file:///etc/passwd')).toBeUndefined();
     expect(viewKindOf(`https://a.example/${'p'.repeat(8200)}`)).toBeUndefined();
+    // Where local files may stay, a web view shows them.
+    expect(viewKindOf('file:///home/me/a.html', true)).toBe('web');
+    expect(viewKindOf('FILE://server/share/a.html', true)).toBe('web');
+    expect(viewKindOf('app://settings/', true)).toBe('settings');
+    expect(viewKindOf('data:text/html,hi', true)).toBeUndefined();
+  });
+
+  it('keeps local files in memory, but not in the session', () => {
+    const local = 'file:///home/me/a.html';
+    const history: TabHistory = {
+      views: [view(1, entry('https://a.example/'), entry(local), entry('https://b.example/'))],
+      view: 0,
+    };
+    const kept = trimHistory(history, memoryLimits);
+    expect(urls(kept)).toEqual([[['https://a.example/', local, 'https://b.example/'], 1]]);
+    // A tab that shows a local file keeps no history in the session, also from memory.
+    expect(trimHistory(history, sessionLimits)).toBeUndefined();
+    expect(trimHistory(kept ?? history, sessionLimits)).toBeUndefined();
+    expect(parseTabHistory(history, local)).toBeUndefined();
+    // A web page keeps the web pages around a local file there.
+    const web = { views: [view(0, ...(history.views[0]?.entries ?? []))], view: 0 };
+    const inMemory = trimHistory(web, memoryLimits);
+    expect(urls(inMemory)).toEqual([[['https://a.example/', local, 'https://b.example/'], 0]]);
+    expect(urls(trimHistory(inMemory ?? web, sessionLimits))).toEqual([
+      [['https://a.example/', 'https://b.example/'], 0],
+    ]);
   });
 
   it('keeps 24 entries back and forward across views, and drops views without entries', () => {

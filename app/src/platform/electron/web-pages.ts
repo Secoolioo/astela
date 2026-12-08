@@ -211,6 +211,15 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
       return;
     }
     reloadedPast = undefined;
+    // The source of a page loads the address of the page, which the request pipeline lets
+    // through, and shows its own `view-source:` address, which the policies may block, as
+    // `view-source:*` does in Chrome. The tab says so in place of the source, also for an entry
+    // of its history; loading it again would only show the source again.
+    const shown = contents.getURL();
+    if (/^view-source:/i.test(shown) && blocked(shown)) {
+      setProblem(host, id, blockedPage(shown));
+      return;
+    }
     setProblem(host, id, null);
     // Another document ends a cover over the page, and needs a check of its own; the cover tells
     // the same address loaded again from another one. Its videos are gone, and with them a video
@@ -442,7 +451,8 @@ function proceedUnsafely(
 }
 
 /**
- * Loads the insecure address of a site without a secure connection, once it is allowed.
+ * Loads the insecure address of a site without a secure connection, once it is allowed: its
+ * source, when the tab was asked for the source of that page.
  * @param host - The window.
  * @param id - The tab.
  * @param allow - Allows the site's insecure address for the session of the tab's page.
@@ -453,10 +463,19 @@ function proceedInsecurely(
   allow: (contents: WebContents, address: string) => void,
 ): void {
   const problem = problemOf(host, id);
-  const contents = host.entries.get(id)?.view.webContents;
-  if (problem?.kind !== 'insecure' || contents === undefined) return;
+  const entry = host.entries.get(id);
+  const contents = entry?.view.webContents;
+  if (problem?.kind !== 'insecure' || entry === undefined || contents === undefined) return;
   allow(contents, problem.url);
-  contents.loadURL(problem.url).catch(() => undefined);
+  // HTTPS-First sees the address of the page whose source a tab loads, not the source: a tab
+  // that was last asked for the source of this page shows the source, and one that followed a
+  // link since then shows the page of the link.
+  const source = /^view-source:(.+)$/i.exec(entry.requested)?.[1];
+  const asked =
+    source !== undefined &&
+    withoutHash(URL.parse(source)?.href ?? source) ===
+      withoutHash(URL.parse(problem.url)?.href ?? problem.url);
+  contents.loadURL(asked ? `view-source:${problem.url}` : problem.url).catch(() => undefined);
 }
 
 /**

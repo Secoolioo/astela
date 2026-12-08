@@ -117,6 +117,23 @@ describe('resolveOmniboxInput for local files, view-source and internal names', 
     expect(opened(input)).toBe(expected);
   });
 
+  it.each([
+    'about:blank popup',
+    'chrome: dark mode',
+    'about:settings privacy',
+    'chrome://history/ last week',
+    'about:settings#a b',
+  ])('searches for %s, which has a space', (input) => {
+    expect(opened(input)).toMatch(/^search:/);
+  });
+
+  it.each(['about:constructor', 'chrome://__proto__', 'CHROME://Constructor/#x'])(
+    'opens the new tab page for %s, which names no page of the browser',
+    (input) => {
+      expect(opened(input)).toBe('app://newtab/');
+    },
+  );
+
   it('keeps the page of an internal name when the platform differs', () => {
     expect(opened('about:settings', true)).toBe('app://settings/');
   });

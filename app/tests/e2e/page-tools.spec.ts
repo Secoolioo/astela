@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import type * as Electron from 'electron';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   FixtureServer,
   focusPage,
@@ -682,6 +683,40 @@ test('reloads without the cache, prints, saves and shows the source of a page', 
     await expect
       .poll(() => withContents(browser, `view-source:${url}`, 'pageText'))
       .toContain('<title>Fixture find</title>');
+  } finally {
+    await browser.close();
+    removeAfterExit(folder);
+  }
+});
+
+test('shows the source of a local file, from its keys and from the menu', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'local-source-'));
+  const file = join(folder, 'page.html');
+  writeFileSync(file, '<title>Local page</title><!-- local source marker --><h1>Local</h1>');
+  const url = pathToFileURL(file).href;
+  const browser = await launch();
+  try {
+    await open(browser, url);
+    const tabUrls = async (): Promise<string[]> =>
+      (await shellState(browser.shell)).tabs.map((tab) => tab.url);
+    await pressNative(browser, 'U', mac ? ['primary', 'alt'] : ['primary'], url);
+    await expect.poll(tabUrls).toEqual([url, `view-source:${url}`]);
+    await expect
+      .poll(() => withContents(browser, `view-source:${url}`, 'pageText'))
+      .toContain('local source marker');
+    // The menu of the tab of the file opens its source as well.
+    await browser.shell.getByRole('tab').first().click();
+    await expect(browser.shell.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+    await browser.shell.getByRole('button', { name: 'Menu', exact: true }).click();
+    const overlay = await overlayPage(browser);
+    const tools = mac ? 'More Tools' : 'More tools';
+    await overlay.getByRole('menuitem', { name: tools, exact: true }).click();
+    const item = overlay
+      .getByRole('menu', { name: tools, exact: true })
+      .getByRole('menuitem', { name: mac ? 'View Source' : 'View source', exact: true });
+    await expect(item).not.toHaveAttribute('aria-disabled', 'true');
+    await item.click();
+    await expect.poll(tabUrls).toEqual([url, `view-source:${url}`, `view-source:${url}`]);
   } finally {
     await browser.close();
     removeAfterExit(folder);

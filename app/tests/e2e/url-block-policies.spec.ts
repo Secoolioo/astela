@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, shellState, waitForPage, type Browser } from './harness.ts';
+import { launch, overlayPage, shellState, waitForPage, type Browser } from './harness.ts';
 import { MachinePolicies } from './machine-policies.ts';
 
 /** What the site was asked, as `host path`. */
@@ -209,6 +209,76 @@ test('shows that the organization blocks a site, in pages, frames and local file
   } finally {
     policies.remove();
     rmSync(files, { recursive: true, force: true });
+  }
+});
+
+test('blocks the sources of pages with view-source:*, typed, from the menu and in the history', async () => {
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  test.skip(process.platform !== 'linux', 'Writes the policies of the machine as Linux keeps them');
+  const policies = new MachinePolicies('e2e-schemes-view-source');
+  try {
+    const browser = await launch([
+      '--host-resolver-rules=MAP *.qa.test 127.0.0.1',
+      '--no-proxy-server',
+    ]);
+    try {
+      const problem = browser.shell.getByRole('region', { name: 'This site is blocked' });
+      const tabUrl = async (): Promise<string | undefined> => {
+        const state = await shellState(browser.shell);
+        return state.tabs.find((tab) => tab.id === state.activeTabId)?.url;
+      };
+      // Without the policy, the source of a page shows, and stays in the history of its tab.
+      const earlier = `view-source:${address('open', 'earlier')}`;
+      await go(browser, address('open'));
+      await waitForPage(browser, (url) => url === address('open'));
+      await go(browser, earlier);
+      await expect.poll(tabUrl).toBe(earlier);
+      await expect(
+        (await waitForPage(browser, (url) => url === address('open', 'earlier'))).locator('body'),
+      ).toContainText(`<title>Page of open.qa.test:${String(port)}</title>`);
+      await go(browser, address('open', 'page'));
+      await waitForPage(browser, (url) => url === address('open', 'page'));
+      policies.set({ URLBlocklist: ['view-source:*'] });
+      await readPolicies(browser);
+      await applied(browser, 1);
+      // Back in the history, the tab says that the source is blocked, in its place.
+      await browser.shell.getByRole('button', { name: 'Back' }).click();
+      await expect.poll(() => problemUrl(browser)).toBe(earlier);
+      expect(await problemCode(browser)).toBe('ERR_BLOCKED_BY_ADMINISTRATOR');
+      await expect(problem).toContainText(`Your organization blocks ${earlier}.`);
+      // A typed source is blocked too, and Go back leads to the page before it.
+      await browser.shell.getByRole('button', { name: 'Forward' }).click();
+      await expect.poll(() => problemCode(browser)).toBe(null);
+      expect(await tabUrl()).toBe(address('open', 'page'));
+      const typed = `view-source:${address('open', 'typed')}`;
+      await go(browser, typed);
+      await expect.poll(() => problemUrl(browser)).toBe(typed);
+      expect(await problemCode(browser)).toBe('ERR_BLOCKED_BY_ADMINISTRATOR');
+      await problem.getByRole('button', { name: 'Go back' }).click();
+      await expect.poll(() => problemCode(browser)).toBe(null);
+      expect(await tabUrl()).toBe(address('open', 'page'));
+      // So is the source that the menu opens in a tab of its own.
+      await browser.shell.getByRole('button', { name: 'Menu', exact: true }).click();
+      const overlay = await overlayPage(browser);
+      await overlay.getByRole('menuitem', { name: 'More tools', exact: true }).click();
+      await overlay
+        .getByRole('menu', { name: 'More tools', exact: true })
+        .getByRole('menuitem', { name: 'View source', exact: true })
+        .click();
+      await expect.poll(async () => (await shellState(browser.shell)).tabs.length).toBe(2);
+      await expect.poll(() => problemUrl(browser)).toBe(`view-source:${address('open', 'page')}`);
+      expect(await problemCode(browser)).toBe('ERR_BLOCKED_BY_ADMINISTRATOR');
+      // The pages themselves still load.
+      await go(browser, address('open', 'typed'));
+      await expect(
+        await waitForPage(browser, (url) => url === address('open', 'typed')),
+      ).toHaveTitle(`Page of open.qa.test:${String(port)}`);
+      expect(await problemCode(browser)).toBe(null);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    policies.remove();
   }
 });
 

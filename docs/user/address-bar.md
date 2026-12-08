@@ -36,8 +36,10 @@ A click on **New tab** takes you to the address bar of the new tab at once, also
 These inputs open directly and are never searched for. Only what you type or paste into the address bar opens them: links, redirects and scripts of web pages cannot open a local file or a page source, though a page that is itself a local file can link to another local file.
 
 - **Local files:** a `file://` address, or a path as it is pasted: `/home/me/a.html` on Linux and macOS, and `C:\Users\me\a.html`, `C:/x/a.pdf` or `\\server\share\a.html` on Windows. Spaces and other special characters are encoded for you. A path of another system, `C:` alone and a lone `/` are searched for as usual.
-- **Page sources:** `view-source:` followed by an `http://`, `https://` or `file://` address, such as `view-source:https://example.com/`, shows the source of that page. With any other address after it, the text is searched for.
-- **Pages of Astela:** `about:` and `chrome://` names open the pages of the browser: `settings`, `history`, `bookmarks` and `newtab`, so `about:settings` and `chrome://settings` both open the [settings](settings.md). Anything after the name is ignored, except a `#fragment`, which goes to the page. A name that Astela does not have, and `about:` or `chrome://` alone, open the [new tab page](new-tab-page.md). `about:blank` opens an empty page.
+- **Page sources:** `view-source:` followed by an `http://`, `https://` or `file://` address, such as `view-source:https://example.com/`, shows the source of that page. With any other address after it, the text is searched for. Your organization can block page sources; the tab then says so in place of the source.
+- **Pages of Astela:** `about:` and `chrome://` names open the pages of the browser: `settings`, `history`, `bookmarks` and `newtab`, so `about:settings` and `chrome://settings` both open the [settings](settings.md). A path or query after the name is ignored, except a `#fragment`, which goes to the page, and text with a space, such as `about:settings privacy`, is searched for. A name that Astela does not have, and `about:` or `chrome://` alone, open the [new tab page](new-tab-page.md). `about:blank` opens an empty page.
+
+A tab that shows a local file or a page source does not come back when Astela starts again with the last session. While such a tab [sleeps](tabs.md#sleeping-tabs), a local file keeps its back and forward history; a page source loads again without it when the tab wakes.
 
 ## Suggestions
 

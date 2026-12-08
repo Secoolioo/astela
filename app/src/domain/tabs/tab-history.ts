@@ -13,16 +13,19 @@ const urlLimit = 8192;
 const titleLimit = 1024;
 
 /**
- * The kind of view that shows an address in a tab's history: `web` for web pages, the page
- * for the browser's own pages, and none for the setup guide, which opens on its own when it is
- * due, and for every other address, such as `about:blank`, `data:` or `file:`.
+ * The kind of view that shows an address in a tab's history: `web` for web pages, and for local
+ * files where they may stay, the page for the browser's own pages, and none for the setup guide,
+ * which opens on its own when it is due, and for every other address, such as `about:blank`,
+ * `data:` or, where they may not stay, `file:`.
  * @param url - The address.
+ * @param files - Whether local files may stay, as in memory but not in a session file.
  */
-export function viewKindOf(url: string): ViewKind | undefined {
+export function viewKindOf(url: string, files = false): ViewKind | undefined {
   if (url.length > urlLimit) return undefined;
   const page = tabPageOf(url);
   if (page !== undefined) return page === 'setup' ? undefined : page;
-  return /^https?:\/\/[^\s]+$/i.test(url) ? 'web' : undefined;
+  const web = files ? /^(?:https?|file):\/\/[^\s]+$/i : /^https?:\/\/[^\s]+$/i;
+  return web.test(url) ? 'web' : undefined;
 }
 
 /**
@@ -67,6 +70,11 @@ export interface HistoryLimits {
   readonly pageState: number;
   /** The page states of all entries of the tab together, in characters. */
   readonly tabPageState: number;
+  /**
+   * Whether the entries of local files stay, in web views: only those that the browser keeps
+   * in memory, since a changed session file could otherwise bring a local file into a tab.
+   */
+  readonly files?: boolean;
 }
 
 /** What the session keeps of the history of each tab. */
@@ -83,6 +91,7 @@ export const memoryLimits: HistoryLimits = {
   forward: 49,
   pageState: 512 * 1024,
   tabPageState: 1024 * 1024,
+  files: true,
 };
 
 /** A history whose views and entries may be missing, such as one that a file holds. */
@@ -129,21 +138,23 @@ function within(limits: HistoryLimits, others: HistoryLimits): boolean {
     limits.back <= others.back &&
     limits.forward <= others.forward &&
     limits.pageState <= others.pageState &&
-    limits.tabPageState <= others.tabPageState
+    limits.tabPageState <= others.tabPageState &&
+    (limits.files !== true || others.files === true)
   );
 }
 
 /**
  * The part of a tab's history that is kept within limits. Only entries of the kind of their
- * view stay: a web view keeps web pages, and the view of one of the browser's own pages keeps
- * that page, so no entry can reach a view of another kind, whatever a file holds; the kind of
- * a view is that of the entry it shows. Entries with long addresses and the setup guide go,
- * and so do views without entries. Of the rest, the entries within the limits before and
- * after the current one stay, counted across views. Titles are cut to their limit. Page
- * states stay only as base64 text within the limit of an entry, from the current entry
- * outward, the earlier entry before the later one at the same distance, as long as they fit
- * into the limit of the tab; one that does not fit goes, and the next one may still fit. A
- * history that this function gave within the same limits or narrower ones comes back as it is.
+ * view stay: a web view keeps web pages, and local files where the limits keep them, and the
+ * view of one of the browser's own pages keeps that page, so no entry can reach a view of
+ * another kind, whatever a file holds; the kind of a view is that of the entry it shows.
+ * Entries with long addresses and the setup guide go, and so do views without entries. Of the
+ * rest, the entries within the limits before and after the current one stay, counted across
+ * views. Titles are cut to their limit. Page states stay only as base64 text within the limit
+ * of an entry, from the current entry outward, the earlier entry before the later one at the
+ * same distance, as long as they fit into the limit of the tab; one that does not fit goes, and
+ * the next one may still fit. A history that this function gave within the same limits or
+ * narrower ones comes back as it is.
  * @param history - The tab's history.
  * @param limits - What is kept.
  * @returns The history, or `undefined` when the entry that the tab shows cannot be kept.
@@ -153,10 +164,12 @@ export function trimHistory(history: LooseHistory, limits: HistoryLimits): TabHi
   if (known !== undefined && within(known.limits, limits)) return known.history;
   const views: Kept[][] = history.views.map((view, at) => {
     const shown = view?.entries[view.index];
-    const kind = shown === undefined ? undefined : viewKindOf(shown.url);
+    const kind = shown === undefined ? undefined : viewKindOf(shown.url, limits.files);
     if (view === undefined || kind === undefined) return [];
     return view.entries.flatMap((entry, index) =>
-      entry !== undefined && viewKindOf(entry.url) === kind ? [{ view: at, index, entry }] : [],
+      entry !== undefined && viewKindOf(entry.url, limits.files) === kind
+        ? [{ view: at, index, entry }]
+        : [],
     );
   });
   const flat = views.flat();

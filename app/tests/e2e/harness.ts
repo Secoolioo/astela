@@ -1247,14 +1247,14 @@ export async function shellState(shell: Page): Promise<ShellState> {
  * Waits until a web page has painted its first content: Chromium drops the native input for a
  * page until then, and on a slow machine, as on macOS in CI, that can come well after the page
  * has loaded. The browser's own views load before they show and report no first paint, so only
- * pages of http and https are waited for, and a test waits for what the other views show. A
- * page with nothing to paint, such as one with only a script, never reports a first paint
- * either, and is not waited for.
+ * pages of http and https and local files are waited for, and a test waits for what the other
+ * views show. A page with nothing to paint, such as one with only a script, never reports a
+ * first paint either, and is not waited for.
  * @param browser - The running browser.
  * @param address - The address of the page, or the start of it.
  */
 export async function untilPainted(browser: Browser, address: string): Promise<void> {
-  if (!/^https?:/.test(address)) return;
+  if (!/^(?:https?|file):/.test(address)) return;
   await expect
     .poll(
       () =>

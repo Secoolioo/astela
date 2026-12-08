@@ -43,6 +43,42 @@ async function open(browser: Browser, url: string): Promise<void> {
 }
 
 /**
+ * Asks the guards of the browser whether a page may navigate to an address, in each event in
+ * which Chromium asks them: for the main frame, for a redirect and for a frame. Chromium stops
+ * a web page that links to a local file or a page source before it asks, so only a test can
+ * reach the guards, the second lock, with such an address.
+ * @param browser - The running browser.
+ * @param page - The start of the address of the page.
+ * @param to - Where the page navigates.
+ * @returns Whether the guards stopped the navigation, in each event; nothing without the page.
+ */
+function stoppedNavigations(
+  browser: Browser,
+  page: string,
+  to: string,
+): Promise<boolean[] | undefined> {
+  return browser.main.evaluate(
+    ({ webContents }, { start, url }) => {
+      const contents = webContents.getAllWebContents().find((c) => c.getURL().startsWith(start));
+      if (contents === undefined) return undefined;
+      return ['will-navigate', 'will-redirect', 'will-frame-navigate'].map((name) => {
+        let stopped = false;
+        contents.emit(name, {
+          url,
+          isMainFrame: name !== 'will-frame-navigate',
+          isSameDocument: false,
+          preventDefault: () => {
+            stopped = true;
+          },
+        });
+        return stopped;
+      });
+    },
+    { start: page, url: to },
+  );
+}
+
+/**
  * Holds back each message that tells the shell its state, so that the shell learns of a
  * change only some time after the browser made it, as on a busy computer. A message that comes
  * due after the shell closed, as while the browser quits, is dropped, as the browser drops its
@@ -1131,6 +1167,7 @@ test('quits as after any test when a state held back for the shell is due after 
 test.describe('addresses that open directly', () => {
   let folder = '';
   let local = '';
+  let links = '';
   test.beforeAll(() => {
     folder = mkdtempSync(join(tmpdir(), 'astela-local-'));
     mkdirSync(join(folder, 'my files'));
@@ -1138,6 +1175,11 @@ test.describe('addresses that open directly', () => {
     writeFileSync(
       local,
       '<!doctype html><title>Local page</title><!-- local source marker --><h1>Local heading</h1>',
+    );
+    links = join(folder, 'my files', 'links.html');
+    writeFileSync(
+      links,
+      '<!doctype html><title>Local links</title><a href="local%20page.html">Open the other file</a>',
     );
   });
   test.afterAll(() => {
@@ -1254,6 +1296,38 @@ test.describe('addresses that open directly', () => {
       await page.waitForTimeout(1000);
       expect(page.url()).toContain('/file-link.html');
       expect(localPages()).toEqual([]);
+      // The guards of the browser stop them too, and let the page go to other web pages.
+      const web = `${server.origin}/file-link.html`;
+      const stopped = [true, true, true];
+      expect(await stoppedNavigations(browser, web, pathToFileURL(local).href)).toEqual(stopped);
+      expect(await stoppedNavigations(browser, web, `view-source:${web}`)).toEqual(stopped);
+      expect(await stoppedNavigations(browser, web, `${server.origin}/second.html`)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('lets a local file open another local file, but not a page source', async () => {
+    const browser = await launch();
+    try {
+      const from = pathToFileURL(links).href;
+      const to = pathToFileURL(local).href;
+      await open(browser, from);
+      const page = await waitForPage(browser, (url) => url === from);
+      expect(await stoppedNavigations(browser, from, to)).toEqual([false, false, false]);
+      expect(await stoppedNavigations(browser, from, `view-source:${to}`)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      // A link of the file opens the other file in its tab.
+      await page.getByRole('link', { name: 'Open the other file' }).click();
+      await expect(page.getByRole('heading', { name: 'Local heading' })).toBeVisible();
+      expect(page.url()).toBe(to);
     } finally {
       await browser.close();
     }

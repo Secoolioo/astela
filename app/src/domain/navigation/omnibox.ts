@@ -53,7 +53,8 @@ const localHostPattern =
  * become `file://` addresses. `view-source:` with an `http:`, `https:` or `file:` address shows
  * the source of that page. `about:` and `chrome:` names of the browser's pages, such as
  * `about:settings` or `chrome://history`, lead to its `app://` pages, and keep a `#fragment`;
- * other names, also an empty one, lead to the new tab page. `about:blank` stays as it is.
+ * other names, also an empty one, lead to the new tab page, and such text with a space is a
+ * search. `about:blank` stays as it is.
  * @param input - What the user typed.
  * @param searchTemplate - Search URL with `%s` for the encoded query.
  * @param shortcuts - Engines by keyword, and whether `!bangs` work.
@@ -96,10 +97,13 @@ function localTarget(text: string, windows: boolean): OmniboxTarget | undefined 
   if (source !== undefined && /^(?:https?:|file:)\S+$/i.test(source)) {
     return { kind: 'url', url: `view-source:${source}` };
   }
-  const page = /^(?:about|chrome):(?:\/\/)?([^/?#]*)[^#]*(#.*)?$/i.exec(text);
+  // A name with a space is no name, as such text is a search; only the browser's own names of
+  // pages count, not those that every object knows, such as `constructor`.
+  const page = /^(?:about|chrome):(?:\/\/)?([^/?#\s]*)[^#\s]*(#\S*)?$/i.exec(text);
   if (/^about:blank(?:[?#]\S*)?$/i.test(text)) return { kind: 'url', url: text };
   if (page !== null) {
-    const name = namedPages[(page[1] ?? '').toLowerCase()];
+    const key = (page[1] ?? '').toLowerCase();
+    const name = Object.hasOwn(namedPages, key) ? namedPages[key] : undefined;
     return {
       kind: 'url',
       url: name === undefined ? newTabUrl : `${pageUrl(name)}${page[2] ?? ''}`,

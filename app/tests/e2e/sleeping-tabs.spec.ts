@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { release, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   chooseMenuItem,
   FixtureServer,
@@ -45,6 +46,14 @@ function webPages(browser: Browser): Promise<string[]> {
       .map((contents) => contents.getURL())
       .filter((url) => /^https?:/.test(url)),
   );
+}
+
+/** The text of the page that a view shows at an address, or nothing while no view shows it. */
+function pageText(browser: Browser, url: string): Promise<string | undefined> {
+  return browser.main.evaluate(({ webContents }, address) => {
+    const contents = webContents.getAllWebContents().find((c) => c.getURL() === address);
+    return contents?.executeJavaScript('document.body.innerText') as Promise<string> | undefined;
+  }, url);
 }
 
 /** Loads an address in the active tab and gives its page. */
@@ -199,6 +208,69 @@ test('puts a tab to sleep from its menu, frees its page and wakes it with its ti
     await shell.getByRole('button', { name: 'Back' }).click();
     await expect(shell.getByRole('tab', { name: 'Fixture home' })).toBeVisible();
     await expect.poll(() => webPages(browser)).toEqual([`${server.origin}/index.html`]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('keeps the way back and forward between web pages and a local file while a tab sleeps', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'sleeping-files-'));
+  writeFileSync(join(folder, 'page.html'), '<title>Local page</title><h1>Local heading</h1>');
+  const file = pathToFileURL(join(folder, 'page.html')).href;
+  const browser = await launch();
+  try {
+    const shell = browser.shell;
+    const tab = shell.getByRole('tab').first();
+    const state = async (): Promise<unknown> => (await shellState(shell)).tabs[0];
+    await visit(browser, `${server.origin}/index.html`);
+    await visit(browser, file);
+    await expect(tab).toHaveAttribute('title', 'Local page');
+    await newTab(browser);
+    await recordMenus(browser);
+    await tab.click({ button: 'right' });
+    await chooseMenuItem(browser, [sleepItem]);
+    await expect.poll(state).toMatchObject({ sleeping: true, canGoBack: true });
+    // The tab wakes with the file, and Back leads to the web page before it.
+    await tab.click();
+    await expect.poll(state).toMatchObject({ sleeping: false, url: file, canGoBack: true });
+    await expect.poll(() => pageText(browser, file)).toContain('Local heading');
+    await shell.getByRole('button', { name: 'Back' }).click();
+    await expect(tab).toHaveAttribute('title', 'Fixture home');
+    // The web page keeps the way forward to the file while it sleeps.
+    await shell.getByRole('tab').nth(1).click();
+    await tab.click({ button: 'right' });
+    await chooseMenuItem(browser, [sleepItem]);
+    await expect.poll(state).toMatchObject({ sleeping: true, canGoForward: true });
+    await tab.click();
+    await expect.poll(state).toMatchObject({ sleeping: false, canGoForward: true });
+    await shell.getByRole('button', { name: 'Forward' }).click();
+    await expect(tab).toHaveAttribute('title', 'Local page');
+  } finally {
+    await browser.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('wakes a tab that shows the source of a page with that source, not the page', async () => {
+  const browser = await launch();
+  try {
+    const shell = browser.shell;
+    const tab = shell.getByRole('tab').first();
+    const source = `view-source:${server.origin}/second.html`;
+    const state = async (): Promise<unknown> => (await shellState(shell)).tabs[0];
+    await visit(browser, `${server.origin}/index.html`);
+    const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(source);
+    await address.press('Enter');
+    await expect.poll(state).toMatchObject({ url: source, loading: false });
+    await newTab(browser);
+    await recordMenus(browser);
+    await tab.click({ button: 'right' });
+    await chooseMenuItem(browser, [sleepItem]);
+    await expect.poll(state).toMatchObject({ sleeping: true, url: source });
+    await tab.click();
+    await expect.poll(state).toMatchObject({ sleeping: false, loading: false, url: source });
+    await expect.poll(() => pageText(browser, source)).toContain('<title>Fixture second</title>');
   } finally {
     await browser.close();
   }

@@ -35,7 +35,7 @@ The window then shows the tabs of the other workspace, with its active tab and i
 - **The menu of a tab:** **Move to workspace** lists every other workspace.
 - **Dragging:** drag a tab onto the button of the workspaces. A target for each other workspace shows next to the button; drop the tab on one of them.
 
-The tab goes to the end of the tabs of that workspace, or of its pinned tabs, and leaves its group and its split view. A tab that moves between a workspace that keeps its cookies apart and another workspace loads its page again there, signed in as that workspace is; it keeps its back and forward history, but not what you typed into a page. The menu says _(loads again)_ and the target _The tab loads again._ for such a workspace. Otherwise the page moves as it is.
+The tab goes to the end of the tabs of that workspace, or of its pinned tabs, and leaves its group and its split view. A tab that moves between a workspace that keeps its cookies apart and another workspace loads its page again there, signed in as that workspace is; it keeps its back and forward history, but not what you typed into a page, and a page source loads again without its history. The menu says _(loads again)_ and the target _The tab loads again._ for such a workspace. Otherwise the page moves as it is.
 
 ## New windows, popups and links
 

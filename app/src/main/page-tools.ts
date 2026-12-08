@@ -77,8 +77,9 @@ export async function runPageCommand(
       break;
     }
     case 'page.source': {
+      // As in Chrome, also the source of a local file.
       const url = contents.getURL();
-      if (/^https?:/i.test(url)) window.tabs.open(`view-source:${url}`);
+      if (/^(?:https?|file):/i.test(url)) window.tabs.open(`view-source:${url}`);
       break;
     }
     case 'devtools.toggle':
