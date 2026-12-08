@@ -1,7 +1,12 @@
-import type { Session } from 'electron';
+import type { Session, WebContents } from 'electron';
 import { describe, expect, it } from 'vitest';
+import type { SettingsService } from '../../domain/settings/settings-service.ts';
 import type { DataClient } from '../../platform/electron/data-service-client.ts';
+import type { IpcContext, IpcRouter } from '../../platform/electron/ipc-router.ts';
+import { toDisposable } from '../../shared/disposable.ts';
+import { ClearBrowsingData } from '../../shared/ipc/settings-contracts.ts';
 import { clearBrowsingData } from '../clear-data.ts';
+import { connectSettingsPage } from '../settings-page.ts';
 
 /** A session that records what was cleared in it, with its name after the first one's. */
 function sessionOf(cleared: unknown[][], name = ''): Session {
@@ -159,5 +164,56 @@ describe('clearBrowsingData', () => {
       ),
     ).rejects.toThrow('The vault failed');
     expect(cleared.map(([what]) => what)).toEqual(['storage', 'sign-ins', 'cache']);
+  });
+});
+
+describe('the request of the settings page to clear browsing data', () => {
+  it('forgets the back and forward lists of the tabs with the whole history, also when the saved passwords fail', async () => {
+    const { data, web, cleared } = fakes();
+    let clear: ((request: unknown, context: IpcContext) => Promise<unknown>) | undefined;
+    const router = {
+      handle: (
+        contract: { readonly channel: string },
+        handler: (request: unknown, context: IpcContext) => Promise<unknown>,
+      ) => {
+        if (contract.channel === ClearBrowsingData.channel) clear = handler;
+        return toDisposable(() => undefined);
+      },
+    } as unknown as IpcRouter;
+    const quiet = { onDidChange: () => toDisposable(() => undefined) };
+    connectSettingsPage(
+      router,
+      quiet as unknown as SettingsService,
+      { ...quiet, statuses: () => [] },
+      [],
+      {} as Session,
+      new Map(),
+      {
+        data,
+        web: () => web,
+        forgetTabHistories: () => {
+          cleared.push(['tab histories']);
+          return Promise.resolve();
+        },
+        // A vault.db that the data service cannot open fails with a plain error.
+        passwords: { clearSince: () => Promise.reject(new Error('The vault has a newer schema')) },
+      },
+      { table: () => new Map(), overrides: () => ({}), record: () => Promise.resolve(undefined) },
+      '',
+    );
+    const sender = { getURL: () => 'app://settings/' } as unknown as WebContents;
+    await expect(
+      clear?.(
+        { range: 'all', history: true, cookies: true, cache: true, passwords: true },
+        { sender },
+      ),
+    ).rejects.toThrow('The vault has a newer schema');
+    expect(cleared.map(([what]) => what)).toEqual([
+      'clearHistorySince',
+      'storage',
+      'sign-ins',
+      'cache',
+      'tab histories',
+    ]);
   });
 });

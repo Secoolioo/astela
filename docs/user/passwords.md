@@ -66,3 +66,4 @@ The saved passwords come last, after the history, the cookies and the cache, and
 
 - A time range needs the key store, as the dates are inside the encrypted data. When the key store does not open the passwords now, the rest is cleared and the passwords stay; unlock the key store and try again, or choose **All time**, which clears them all without it.
 - In a private window, the rest is cleared and the passwords stay; clear them in a regular window.
+- When the passwords cannot be cleared at all, as when their file is damaged, the page says that not all of the browsing data could be cleared; the rest is cleared all the same, and with the history for **All time** also the back and forward lists of your tabs.

@@ -294,16 +294,20 @@ export function connectSettingsPage(
   router.handle(ClearBrowsingData, async (request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page clears data');
     const { clearBrowsingData } = await import('./clear-data.ts');
-    const passwordsKept = await clearBrowsingData(
-      request,
-      browsingData.data,
-      browsingData.web(),
-      Date.now(),
-      { clearSince: (since) => browsingData.passwords.clearSince(since, sender) },
-    );
-    // Entries carry no time, so only clearing all of the history clears the tabs' histories.
-    if (request.history && request.range === 'all') await browsingData.forgetTabHistories();
-    return passwordsKept === undefined ? {} : { passwordsKept };
+    try {
+      const passwordsKept = await clearBrowsingData(
+        request,
+        browsingData.data,
+        browsingData.web(),
+        Date.now(),
+        { clearSince: (since) => browsingData.passwords.clearSince(since, sender) },
+      );
+      return passwordsKept === undefined ? {} : { passwordsKept };
+    } finally {
+      // Entries carry no time, so only clearing all of the history clears the tabs' histories;
+      // they go also when another kind of data, such as the saved passwords, could not be cleared.
+      if (request.history && request.range === 'all') await browsingData.forgetTabHistories();
+    }
   });
   router.handle(RestartBrowser, (_request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page restarts the browser');
