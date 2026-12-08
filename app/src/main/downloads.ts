@@ -17,6 +17,7 @@ import {
   OpenDownloadsFolder,
   type OverlayContent,
 } from '../shared/ipc/overlay-contracts.ts';
+import { ShellCommand } from '../shared/ipc/shell-contracts.ts';
 import {
   existingOverlay,
   focusBackOf,
@@ -117,6 +118,17 @@ export class Downloads {
    */
   reveal(privateWindow: boolean): void {
     this.shown.add(privateWindow);
+  }
+
+  /**
+   * Shows the downloads button of a window, as for its shortcut, and has the shell open the
+   * list at it.
+   * @param window - The window.
+   */
+  openAtButton(window: BrowserWindowController): void {
+    this.reveal(window.isPrivate);
+    window.refreshShell();
+    this.deps.router.publish(ShellCommand, window.shellContents, 'downloads.open');
   }
 
   /**

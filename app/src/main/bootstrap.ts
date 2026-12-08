@@ -19,19 +19,12 @@ import * as inspector from 'node:inspector';
 import { brand } from '../shared/brand.ts';
 import { languageArguments, localeArguments } from '../shared/ui-language.ts';
 import { sameZoom } from '../shared/zoom.ts';
-import { inOrder } from '../shared/in-order.ts';
 import { newTabUrl, pageUrl, tabPages } from '../shared/internal-pages.ts';
-import {
-  GetNewTabState,
-  NavigateFromNewTab,
-  NewTabChanged,
-  type NewTabState,
-} from '../shared/ipc/newtab-contracts.ts';
+import { newTabChannels } from '../shared/ipc/newtab-channels.ts';
 import {
   ActivateTab,
   CloseTab,
   GetShellState,
-  ShellCommand,
   NavigateTab,
   OpenTab,
   SetShellInsets,
@@ -137,11 +130,6 @@ import type { Bookmarks } from './bookmarks.ts';
 import type { Workspaces } from './workspaces.ts';
 import type { ReaderController } from './reader.ts';
 import type { PictureInPictureController } from './picture-in-picture.ts';
-import {
-  canBeDefaultBrowser,
-  DefaultBrowserSettingEnabled,
-} from '../domain/default-browser/default-browser.ts';
-import { ImportEnabled } from '../domain/import/import.ts';
 import { SSLErrorOverrideAllowed } from '../domain/certificates/certificates.ts';
 import { DeveloperToolsAvailability } from '../domain/page-tools/page-tools.ts';
 import { PrivateModeAvailability } from '../domain/windows/private-windows.ts';
@@ -150,7 +138,6 @@ import { relaunch } from './relaunch.ts';
 import type { DataClient, DataServiceClient } from '../platform/electron/data-service-client.ts';
 import type { WebRequests } from './web-requests.ts';
 import type { Downloads } from './downloads.ts';
-import { GetBlockerStatus } from '../shared/ipc/blocker-contracts.ts';
 import { checkBoot } from './boot.ts';
 import { toolbarBackground, windowBackground } from './window-background.ts';
 import type { UpdateController } from '../domain/updates/update-controller.ts';
@@ -572,14 +559,10 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     downloads?.forgetPrivate();
     if (ended === undefined) return;
     // Electron keeps the session until the browser quits; what the code for the requests of web
-    // pages noted for it goes now.
+    // pages noted for it goes now, and so do the icons and the data of its pages.
     web?.forget(ended);
-    // The icons of the private pages go with their session.
-    import('../platform/electron/favicons.ts').then(
-      ({ favicons }) => favicons.forget(ended),
-      (error: unknown) => logger.warn('Private icons were not deleted', { error: String(error) }),
-    );
-    Promise.all([ended.clearStorageData(), ended.clearCache(), ended.clearAuthCache()]).catch(
+    import('./private-session.ts').then(
+      ({ forgetPrivateSession }) => forgetPrivateSession(ended, logger),
       (error: unknown) => logger.warn('Private data was not deleted', { error: String(error) }),
     );
   };
@@ -623,16 +606,9 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           searchTemplate,
           openTab: openFromPage,
           developerTools,
-          isInternal: (contents) => contents.session === internal,
-          pictureInPictureEnabled: () => settings.get(PictureInPictureEnabledSetting),
-          pictureInPicture: ({ window, tabId, contents, params }, enter) => {
-            if (tabId === undefined) return;
-            const { frame, x, y, srcURL: src, pageURL: page } = params;
-            const menu = { frame, x, y, src, page };
-            loadPictureInPicture()
-              .then((controller) => controller.atPoint(window, tabId, contents, { ...menu, enter }))
-              .catch(failedPictureInPicture);
-          },
+          internal,
+          settings,
+          pictureInPicture: loadPictureInPicture,
           logger,
         }),
       )
@@ -714,6 +690,14 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     ));
   const failedPictureInPicture = (error: unknown): void =>
     logger.error('Picture in picture failed', error);
+  const togglePictureInPicture = (
+    window: BrowserWindowController,
+    tabId: string,
+    pressed?: boolean,
+  ): void =>
+    void loadPictureInPicture()
+      .then((controller) => controller.toggle(window, tabId, pressed))
+      .catch(failedPictureInPicture);
   // A page may show a video in picture in picture that it started itself, which keeps its tab
   // awake: picture in picture looks at the pages of tabs before they go to sleep, also while it
   // is off, as the page did that, not the browser.
@@ -828,10 +812,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     onReaderCommand: (window, tabId) =>
       void loadReader().then((code) => code.toggle(window, tabId)),
     pictureInPicture: () => settings.get(PictureInPictureEnabledSetting),
-    onPictureInPictureCommand: (window, tabId, pressed) =>
-      void loadPictureInPicture()
-        .then((controller) => controller.toggle(window, tabId, pressed))
-        .catch(failedPictureInPicture),
+    onPictureInPictureCommand: togglePictureInPicture,
     // The commands of the browser itself: its version and the state of the updates, shown in a
     // message that can start a check, and quitting it.
     onAppCommand: (window, command) => {
@@ -853,12 +834,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     onPrivateWindowsClosed: forgetPrivate,
     holdsPrivateClose: (window) => downloads?.holdsPrivateClose(window) === true,
     // The shortcut shows the downloads button first; the shell opens the list at it.
-    showDownloads: (window) =>
-      void loadDownloads().then((list) => {
-        list.reveal(window.isPrivate);
-        window.refreshShell();
-        router.publish(ShellCommand, window.shellContents, 'downloads.open');
-      }),
+    showDownloads: (window) => void loadDownloads().then((list) => list.openAtButton(window)),
     // The handlers of the other internal pages load with the first of them, before it loads.
     prepareInternalPage: (page) => (page === 'newtab' ? undefined : connectPages()),
     // So does the code that follows the views of web pages, with the first web page, with what
@@ -941,12 +917,12 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           data,
           bookmarks: list,
           windows,
-          importAllowed: () => policies.mandatoryValue(ImportEnabled) !== false,
-          defaultBrowserAllowed: () =>
-            policies.mandatoryValue(DefaultBrowserSettingEnabled) !== false,
-          canBeDefaultBrowser: canBeDefaultBrowser(boot.installType),
+          installType: boot.installType,
           startValues,
           webPartition,
+          // The settings page asks how the content blocker works.
+          web: loadWeb,
+          loadedWeb: () => web,
           // Clearing the whole history also clears the lists that the session files keep.
           forgetTabHistories: async () => {
             windows.forgetTabHistories();
@@ -998,85 +974,34 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           windows,
           logger,
           overlay: overlayOptions,
-          openDownloads: (window, anchor) =>
-            void loadDownloads().then((list) => list.open(window, anchor)),
-          allowCertificate: (contents) => web?.certificates.allow(contents) === true,
-          allowInsecure: (contents, address) => web?.httpsFirst.allow(contents, address),
-          folderContents: (folder) => bookmarks?.contents(folder) ?? [],
+          settings,
+          blocking,
+          downloads: loadDownloads,
+          web: loadWeb,
+          loadedWeb: () => web,
           bookmarks: loadBookmarks,
+          loadedBookmarks: () => bookmarks,
           workspaces: loadWorkspaces,
-          suggestions: {
-            overlay: overlayOptions,
-            target: pageSources.target,
-            history: (text) => pageSources.history(text, 10),
-            bookmarks: pageSources.bookmarks,
-          },
+          pages: pageSources,
           beforeSleep,
-          openShieldPopover: async (window, anchor) => {
-            const { openShieldPopover } = await import('./shield-popover.ts');
-            openShieldPopover(window, anchor, {
-              windows,
-              router,
-              overlay: overlayOptions,
-              settings,
-              blocker: (await loadWeb()).blocker,
-              blocking,
-            });
-          },
-          openSiteInfo: async (window, anchor) => {
-            const [{ openSiteInfo }, loaded] = await Promise.all([
-              import('./site-info.ts'),
-              loadWeb(),
-            ]);
-            await openSiteInfo(window, anchor, {
-              windows,
-              router,
-              overlay: overlayOptions,
-              settings,
-              blocker: loaded.blocker,
-              blocking,
-              web: loaded,
-              logger,
-            });
-          },
+          togglePictureInPicture,
         }),
     ),
   );
-  // What the new tab page shows besides the search engine, as the settings say. A private
-  // window shows no sites from the history.
-  const newTabState = async (privateWindow: boolean): Promise<NewTabState> => {
-    const template = await searchTemplate();
-    const custom = (await searchShortcuts()).engines.find((engine) => engine.url === template);
-    const tiles = settings.get(NewTabTilesSetting);
-    const mostVisited =
-      settings.get(NewTabMostVisitedSetting) && !privateWindow
-        ? (await data.call('topSites', 24).catch(() => []))
-            .filter(
-              (site) =>
-                /^https?:\/\/\S+$/i.test(site.url) &&
-                site.url.length <= 8192 &&
-                !tiles.some((tile) => tile.url === site.url),
-            )
-            .slice(0, 8)
-            .map((site) => ({ title: site.title.slice(0, 64), url: site.url }))
-        : [];
-    // The names of the built-in engines load with the first new tab page.
-    const { engineForSearchUrl } = await import('../shared/search-engines.ts');
-    return {
-      engine: engineForSearchUrl(template)?.name ?? custom?.name ?? null,
-      search: settings.get(NewTabSearchSetting),
-      clock: settings.get(NewTabClockSetting),
-      tiles,
-      mostVisited,
-      background: settings.get(NewTabBackgroundSetting),
-    };
+  // What the new tab page shows besides the search engine, as the settings say, and its search
+  // field: their code loads with the first new tab page, with the names of the built-in engines.
+  const newTabPage = {
+    router,
+    windows,
+    settings,
+    data,
+    searchTemplate,
+    searchShortcuts,
+    target: (input: string) => resolveInput(input, searchTemplate, searchShortcuts),
   };
-  // Each new tab page gets its states in the order of the changes, so that a state that
-  // waited for the history never replaces a newer one that did not.
-  const queueNewTab = inOrder();
-  const newTabStateOf = (contents: Electron.WebContents): Promise<NewTabState> =>
-    queueNewTab(contents, () => newTabState(windows.forTab(contents)?.isPrivate ?? false));
-  registerNewTabHandlers(router, windows, newTabStateOf, searchTemplate, searchShortcuts);
+  router.handleLater(newTabChannels, () =>
+    import('./newtab-page.ts').then(({ connectNewTabPage }) => connectNewTabPage(newTabPage)),
+  );
   // Electron starts without DNS over HTTPS, whatever its documentation says, so the browser
   // sets the mode of the host resolver itself, at the start and when the settings change.
   // Addresses that Chromium refuses must stop neither the start nor the saving of settings;
@@ -1123,9 +1048,9 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     if (!keys.some((key) => newTabKeys.has(key))) return;
     for (const contents of webContents.getAllWebContents()) {
       if (contents.session === internal && contents.getURL().startsWith(newTabUrl)) {
-        void newTabStateOf(contents).then((state) => {
-          if (!contents.isDestroyed()) router.publish(NewTabChanged, contents, state);
-        });
+        void import('./newtab-page.ts').then(({ sendNewTabState }) =>
+          sendNewTabState(contents, newTabPage),
+        );
       }
     }
   });
@@ -1170,14 +1095,6 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     ) {
       void web.blocker.loadExtras();
     }
-  });
-
-  router.handle(GetBlockerStatus, async () => {
-    if (!settings.get(ContentBlockerSetting)) return { status: web?.blocker.status ?? 'idle' };
-    // Asking loads the filter data, and the code that works with it first.
-    const loaded = await loadWeb().catch(() => undefined);
-    await loaded?.blocker.load();
-    return { status: loaded?.blocker.status ?? 'failed' };
   });
 
   // The first start of a profile opens the setup guide instead of a new tab page.
@@ -1278,30 +1195,23 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
   if (smokeTest !== undefined) {
     // Loaded long before; the shell cannot finish loading while this continues.
     const { runSmokeTest } = await smokeTest;
-    runSmokeTest(first, smokeReport, {
-      keepRunning: app.commandLine.hasSwitch('smoke-test-keep-running'),
-      marks,
-      timeOrigin,
-    });
+    runSmokeTest(first, smokeReport, { marks, timeOrigin });
   }
   logger.info('First window opened', { ms: Math.round(process.uptime() * 1000) });
   // The menu bar of macOS shows the shortcuts, so it is made again when they change.
   const showMenuBar = (): void => {
     if (process.platform !== 'darwin') return;
     void import('./browser-menu.ts')
-      .then(({ macMenuBar, runFromMenuBar }) =>
+      .then(({ currentMacMenuBar }) =>
         Menu.setApplicationMenu(
-          macMenuBar(
-            (command) => runFromMenuBar(windows, command, openPrivateWindow, () => updates),
+          currentMacMenuBar({
+            windows,
             shortcuts,
-            {
-              palette: settings.get(CommandPaletteSetting),
-              splitView: settings.get(SplitViewSetting),
-              reader: settings.get(ReaderEnabledSetting),
-              pictureInPicture: settings.get(PictureInPictureEnabledSetting),
-              policies,
-            },
-          ),
+            settings,
+            policies,
+            openPrivateWindow,
+            updates: () => updates,
+          }),
         ),
       )
       .catch((error: unknown) => logger.error('The menu bar failed', error));
@@ -1464,25 +1374,6 @@ function registerShellHandlers(
     return null;
   });
   router.handle(SetShellInsets, (insets, { sender }) => (windowOf(sender).setInsets(insets), null));
-}
-
-function registerNewTabHandlers(
-  router: IpcRouter,
-  windows: WindowManager,
-  newTabState: (contents: Electron.WebContents) => Promise<NewTabState>,
-  searchTemplate: () => Promise<string>,
-  searchShortcuts: () => Promise<SearchSettings>,
-): void {
-  router.handle(GetNewTabState, (_request, { sender }) => newTabState(sender));
-  router.handle(NavigateFromNewTab, async ({ input }, { sender }) => {
-    const window = windows.forTab(sender);
-    const tabId = window?.tabIdOf(sender);
-    const url = await resolveInput(input, searchTemplate, searchShortcuts);
-    if (window !== undefined && tabId !== undefined && url !== undefined) {
-      window.tabs.navigate(tabId, url);
-    }
-    return null;
-  });
 }
 
 /**

@@ -7,7 +7,7 @@ import { ImportEnabled } from '../domain/import/import.ts';
 import { SSLErrorOverrideAllowed } from '../domain/certificates/certificates.ts';
 import { DeveloperToolsAvailability } from '../domain/page-tools/page-tools.ts';
 import { PrivateModeAvailability } from '../domain/windows/private-windows.ts';
-import { DefaultBrowserSettingEnabled } from '../domain/default-browser/default-browser.ts';
+import { DefaultBrowserSettingEnabled } from '../domain/default-browser/default-browser-policy.ts';
 import { coreSettings } from './core-settings.ts';
 
 /**

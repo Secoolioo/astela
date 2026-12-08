@@ -1,8 +1,11 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import type { PolicyService } from '../../domain/policy/policy-service.ts';
+import type { SettingDefinition } from '../../domain/settings/setting.ts';
+import type { SettingsService } from '../../domain/settings/settings-service.ts';
 import { shortcutTable } from '../../shared/shortcuts.ts';
-import { macMenuBar, runFromMenuBar } from '../browser-menu.ts';
+import { currentMacMenuBar, macMenuBar, runFromMenuBar } from '../browser-menu.ts';
+import { PictureInPictureEnabledSetting, SplitViewSetting } from '../core-settings.ts';
 
 const { showMessageBox } = vi.hoisted(() => ({
   showMessageBox: vi.fn((..._args: unknown[]) => new Promise(() => undefined)),
@@ -307,5 +310,33 @@ describe('the File menu of macOS', () => {
     const close = submenu[4];
     expect(close).toMatchObject({ role: 'close', registerAccelerator: false });
     expect(close?.click).toBeUndefined();
+  });
+});
+
+/** Settings at their defaults, with the switches of these keys turned off. */
+function settingsWithout(off: readonly string[]): SettingsService {
+  return {
+    get: (definition: SettingDefinition<unknown>) =>
+      off.includes(definition.key) ? false : definition.default,
+  } as unknown as SettingsService;
+}
+
+describe('currentMacMenuBar', () => {
+  it('leaves out what the settings turn off, and runs its items in the window used last', () => {
+    const { windows, done } = front(false);
+    const template = currentMacMenuBar({
+      windows,
+      shortcuts: shortcutTable('darwin'),
+      settings: settingsWithout([SplitViewSetting.key, PictureInPictureEnabledSetting.key]),
+      policies: mandatory({}),
+      openPrivateWindow: () => undefined,
+      updates: () => undefined,
+    }) as unknown as MenuItemConstructorOptions[];
+    const labels = items(template).map((item) => item.label?.replaceAll('&', ''));
+    expect(labels).toEqual(expect.arrayContaining(['Befehlspalette…', 'Leseansicht']));
+    expect(labels).not.toContain('Geteilte Ansicht');
+    expect(labels).not.toContain('Bild im Bild');
+    (itemNamed(items(template), 'Suchen…').click as () => void)();
+    expect(done).toEqual(['find.open']);
   });
 });

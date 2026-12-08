@@ -1,4 +1,10 @@
-import { clipboard, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import {
+  clipboard,
+  Menu,
+  type MenuItemConstructorOptions,
+  type Session,
+  type WebContents,
+} from 'electron';
 import { uiLocale } from './ui-language.ts';
 import type { Logger } from '../kernel/logging/logger.ts';
 import {
@@ -7,9 +13,13 @@ import {
   type ContextMenuEntry,
 } from '../domain/context-menu/context-menu.ts';
 import { mayOpenInNewTab } from '../domain/navigation/new-tab.ts';
+import type { SettingsService } from '../domain/settings/settings-service.ts';
+import type { TabId } from '../domain/tabs/tab-service.ts';
 import type { ContextMenuRequest } from '../platform/electron/browser-window.ts';
 import { openForPopup } from '../platform/electron/popup-windows.ts';
 import { contextMenuLabels } from './context-menu-labels.ts';
+import { PictureInPictureEnabledSetting } from './core-settings.ts';
+import type { PictureInPictureController } from './picture-in-picture.ts';
 import { saveAs } from './save-as.ts';
 
 /** What the context menu needs from the composition root. */
@@ -23,15 +33,12 @@ export interface ContextMenuDependencies {
   readonly openTab: (url: string, opener: WebContents, activate: boolean) => void;
   /** Whether the developer tools may open, which the policies decide. */
   readonly developerTools: () => boolean;
-  /** Whether a view shows one of the browser's own pages, which never get the developer tools. */
-  readonly isInternal: (contents: Electron.WebContents) => boolean;
-  /** Whether picture in picture is on, which a setting or a policy can turn off. */
-  readonly pictureInPictureEnabled: () => boolean;
-  /**
-   * Shows the video that the menu was opened for in picture in picture, or ends picture in
-   * picture, once its code has loaded.
-   */
-  readonly pictureInPicture: (request: ContextMenuRequest, enter: boolean) => void;
+  /** The session of the browser's own pages, which never get the developer tools. */
+  readonly internal: Session;
+  /** The settings, whose picture in picture a policy can turn off too. */
+  readonly settings: SettingsService;
+  /** The code of picture in picture, which loads with its first use. */
+  readonly pictureInPicture: () => Promise<PictureInPictureController>;
   readonly logger: Logger;
 }
 
@@ -61,8 +68,9 @@ export async function popupContextMenu(
       canGoForward: tab?.canGoForward ?? false,
       canCopyImage: params.frame?.processId === contents.mainFrame.processId,
       searchTemplate,
-      canInspect: tabId !== undefined && !deps.isInternal(contents) && deps.developerTools(),
-      pictureInPicture: deps.pictureInPictureEnabled(),
+      canInspect:
+        tabId !== undefined && contents.session !== deps.internal && deps.developerTools(),
+      pictureInPicture: deps.settings.get(PictureInPictureEnabledSetting),
     },
     contextMenuLabels(uiLocale(), process.platform),
     process.platform,
@@ -143,7 +151,7 @@ function run(
       contents.copyImageAt(params.x, params.y);
       break;
     case 'pictureInPicture':
-      if (tabId !== undefined) deps.pictureInPicture(request, action.enter);
+      if (tabId !== undefined) pictureInPicture(request, tabId, action.enter, deps);
       break;
     case 'edit':
       contents[action.command]();
@@ -162,4 +170,24 @@ function run(
       contents.inspectElement(params.x, params.y);
       break;
   }
+}
+
+/**
+ * Shows the video that the menu was opened for in picture in picture, or ends picture in
+ * picture, once its code has loaded.
+ */
+function pictureInPicture(
+  request: ContextMenuRequest,
+  tabId: TabId,
+  enter: boolean,
+  deps: ContextMenuDependencies,
+): void {
+  const { window, contents, params } = request;
+  const { frame, x, y, srcURL: src, pageURL: page } = params;
+  deps
+    .pictureInPicture()
+    .then((controller) =>
+      controller.atPoint(window, tabId, contents, { frame, x, y, src, page, enter }),
+    )
+    .catch((error: unknown) => deps.logger.error('Picture in picture failed', error));
 }

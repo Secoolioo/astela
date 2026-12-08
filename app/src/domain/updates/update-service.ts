@@ -16,6 +16,18 @@ export function updatesItself(type: InstallType): boolean {
   return type === 'nsis' || type === 'mac' || type === 'appimage';
 }
 
+/**
+ * The package format that electron-updater downloads for an installation type, as used
+ * in the keys of a release manifest. Only the updates need it, so it is not read at start.
+ * @param type - The installation type.
+ */
+export function updateFormat(type: InstallType): string | undefined {
+  if (type === 'nsis') return 'nsis';
+  if (type === 'appimage') return 'appimage';
+  if (type === 'mac') return 'zip';
+  return undefined;
+}
+
 /** The `UpdatePolicy` values: off, automatic, or only when the user asks. */
 export type UpdateMode = 'off' | 'automatic' | 'manual';
 

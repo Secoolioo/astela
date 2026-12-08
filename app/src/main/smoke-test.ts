@@ -56,19 +56,19 @@ const pageTimingScript = `(() => {
  * performance harness keeps the browser running to measure it.
  * @param window - The first window.
  * @param reportPath - Where to write the report.
- * @param options - Whether the browser stays open after the report, the start-up marks so
- *   far, and the wall-clock time at which their clock, `performance.now()`, started.
+ * @param options - The start-up marks so far, and the wall-clock time at which their clock,
+ *   `performance.now()`, started.
  */
 export function runSmokeTest(
   window: BrowserWindowController,
   reportPath: string,
   options: {
-    readonly keepRunning: boolean;
     readonly marks: Readonly<Record<string, number>>;
     readonly timeOrigin: number;
   },
 ): void {
-  const { keepRunning } = options;
+  // The switch keeps the browser open after the report.
+  const keepRunning = app.commandLine.hasSwitch('smoke-test-keep-running');
   let shellLoaded = -1;
   const errors: string[] = [];
   const finish = (

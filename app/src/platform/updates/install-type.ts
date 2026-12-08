@@ -37,15 +37,3 @@ export function detectInstallType(facts: InstallFacts): InstallType {
   }
   return 'unpacked';
 }
-
-/**
- * The package format that electron-updater downloads for an installation type, as used
- * in the keys of a release manifest.
- * @param type - The installation type.
- */
-export function updateFormat(type: InstallType): string | undefined {
-  if (type === 'nsis') return 'nsis';
-  if (type === 'appimage') return 'appimage';
-  if (type === 'mac') return 'zip';
-  return undefined;
-}

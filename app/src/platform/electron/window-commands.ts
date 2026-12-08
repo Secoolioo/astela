@@ -50,6 +50,7 @@ export const windowCommands: WindowCommands = {
   openPage,
   forgetHistories,
   tabAction,
+  setMuted,
   leavePage,
 };
 
@@ -109,7 +110,7 @@ function run(host: WindowHost, command: LaterWindowCommand): void {
       if (active !== undefined) window.tabs.pin(active.id, !active.pinned);
       break;
     case 'tab.mute':
-      if (active !== undefined) window.setMuted(active.id, !active.muted);
+      if (active !== undefined) setMuted(host, active.id, !active.muted);
       break;
     case 'split.swap':
       if (active !== undefined && window.splitView()) window.tabs.swapSplit(active.id);
@@ -559,6 +560,18 @@ function askToClose(host: WindowHost, id: TabId): boolean {
   unloading(contents, 'close');
   contents.close({ waitForBeforeUnload: true });
   return true;
+}
+
+/**
+ * Mutes the sound of a tab, or turns it on again.
+ * @param host - The window.
+ * @param id - The tab.
+ * @param muted - Whether the sound is muted.
+ */
+function setMuted(host: WindowHost, id: TabId, muted: boolean): void {
+  const contents = host.entries.get(id)?.view.webContents;
+  if (contents !== undefined && !contents.isDestroyed()) contents.setAudioMuted(muted);
+  host.window.tabs.update(id, { muted });
 }
 
 /**
