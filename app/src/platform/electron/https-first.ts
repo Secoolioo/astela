@@ -14,8 +14,8 @@ interface Upgrade {
   /** The insecure address that the page asked for. */
   readonly insecure: string;
   readonly host: string;
-  /** Stops a secure address that gives no answer in time. */
-  readonly timer: ReturnType<typeof setTimeout>;
+  /** Stops a secure address that gives no answer in time, also after a redirect. */
+  timer: ReturnType<typeof setTimeout>;
   /** Whether the secure address gave no answer in time, so the load was stopped. */
   slow: boolean;
 }
@@ -91,13 +91,7 @@ export class HttpsFirst implements RequestInterceptor {
     if (this.allowed.get(contents.session)?.has(host) === true) return undefined;
     const secure = httpsUpgradeOf(details.url, this.options.allowlist());
     if (secure === undefined || !(await publicHost(host))) return undefined;
-    const timer = setTimeout(() => {
-      const current = this.upgrades.get(contents);
-      if (current?.request !== details.id || contents.isDestroyed()) return;
-      current.slow = true;
-      // The stopped load shows the warning, as a failed one does.
-      contents.stop();
-    }, secureAnswerTimeout);
+    const timer = this.stopWhenSlow(contents, details.id);
     this.forget(contents);
     this.upgrades.set(contents, {
       request: details.id,
@@ -110,7 +104,8 @@ export class HttpsFirst implements RequestInterceptor {
   }
 
   /**
-   * Forgets a navigation once the secure address answers with anything but a redirect.
+   * Forgets a navigation once the secure address answers with anything but a redirect; the
+   * address that a redirect leads to has the same time to answer.
    * @param details - The response.
    */
   headersReceived(details: OnHeadersReceivedListenerDetails): HeaderAdditions | undefined {
@@ -121,8 +116,18 @@ export class HttpsFirst implements RequestInterceptor {
     // The secure address answered in time.
     clearTimeout(upgrade.timer);
     const redirect = details.statusCode >= 300 && details.statusCode < 400;
-    if (!redirect) this.forget(contents);
+    if (redirect) upgrade.timer = this.stopWhenSlow(contents, details.id);
+    else this.forget(contents);
     return undefined;
+  }
+
+  /**
+   * Forgets the navigation of a page once its page shows, also when a service worker of the
+   * site answered it, which makes no request that the request pipeline sees.
+   * @param contents - The page.
+   */
+  committed(contents: WebContents): void {
+    this.forget(contents);
   }
 
   /**
@@ -135,9 +140,26 @@ export class HttpsFirst implements RequestInterceptor {
    */
   insecureAddressFor(contents: WebContents, failed: string, stopped = false): string | undefined {
     const upgrade = this.upgrades.get(contents);
-    if (upgrade === undefined || hostOf(failed) !== upgrade.host) return undefined;
+    // A load stopped for want of an answer may have been redirected to another host.
+    const timedOut = stopped && upgrade?.slow === true;
+    if (upgrade === undefined || (!timedOut && hostOf(failed) !== upgrade.host)) return undefined;
     this.forget(contents);
     return stopped && !upgrade.slow ? undefined : upgrade.insecure;
+  }
+
+  /**
+   * Stops the load of a page whose secure address gives no answer in time, so the warning
+   * shows, as for a failed load.
+   * @param contents - The page.
+   * @param request - The id of the request of the navigation.
+   */
+  private stopWhenSlow(contents: WebContents, request: number): ReturnType<typeof setTimeout> {
+    return setTimeout(() => {
+      const current = this.upgrades.get(contents);
+      if (current?.request !== request || contents.isDestroyed()) return;
+      current.slow = true;
+      contents.stop();
+    }, secureAnswerTimeout);
   }
 
   /** Forgets the navigation of a page that HTTPS-First sent to the secure address. */
