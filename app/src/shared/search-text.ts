@@ -40,6 +40,25 @@ export function matchRank(text: string, words: readonly string[]): 0 | 1 | 2 | u
   return words.every((word) => startsWord(plain, word)) ? 1 : 2;
 }
 
+/**
+ * Whether a text holds every word of a search as a whole word, with no letter or digit right
+ * before or after it, as `adblocker` is in `ads, adblocker` but not in `adblockers`.
+ * @param text - A folded text.
+ * @param words - The words of the search, from {@link searchWords}.
+ */
+export function holdsWholeWords(text: string, words: readonly string[]): boolean {
+  return words.every((word) => {
+    for (let index = text.indexOf(word); index !== -1; index = text.indexOf(word, index + 1)) {
+      const after = text.charAt(index + word.length);
+      if (!wordSign.test(text.charAt(index - 1)) && !wordSign.test(after)) return true;
+    }
+    return false;
+  });
+}
+
+/** A letter or digit, which a word goes on with. */
+const wordSign = /[\p{L}\p{N}]/u;
+
 /** Whether a word of a text starts with a part, at its start or after a sign that is no letter. */
 function startsWord(text: string, part: string): boolean {
   for (let index = text.indexOf(part); index !== -1; index = text.indexOf(part, index + 1)) {

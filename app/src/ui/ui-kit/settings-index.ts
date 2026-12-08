@@ -1,7 +1,7 @@
 import { bangs } from '../../shared/bangs.ts';
 import { layoutKeys, layoutPresetIds } from '../../shared/layout-presets.ts';
 import { searchEngines } from '../../shared/search-engines.ts';
-import { folded } from '../../shared/search-text.ts';
+import { folded, holdsWholeWords } from '../../shared/search-text.ts';
 import { secureDnsProviders } from '../../shared/secure-dns.ts';
 import { windowCommands, type WindowCommand } from '../../shared/shortcuts.ts';
 import { themeIds } from '../../shared/themes.ts';
@@ -508,6 +508,28 @@ export const settingsIndex: readonly SettingsSection[] = [
 
 /** The texts of the browser's pages in every shipped language: a word of each finds a row. */
 const languages = Object.keys(catalogs).map((code) => new Translator(code));
+
+/**
+ * The rows that a search names exactly, which the settings page underlines: those whose name,
+ * in any language, or whose further words hold every word of the search as a whole word, or else
+ * the first one whose other texts hold them so, as `adblocker` names the content blocker.
+ * @param rows - The rows that the search found, in their order.
+ * @param words - The words of the search, from `searchWords` of `shared/search-text.ts`.
+ */
+export function exactRows(
+  rows: readonly Pick<SettingsRow, 'id' | 'keys' | 'words'>[],
+  words: readonly string[],
+): Set<string> {
+  if (words.length === 0) return new Set();
+  const named = rows.filter((row) =>
+    holdsWholeWords(textOf(row.keys.slice(0, 1), row.words), words),
+  );
+  const found =
+    named.length > 0
+      ? named
+      : rows.filter((row) => holdsWholeWords(textOf(row.keys, row.words), words)).slice(0, 1);
+  return new Set(found.map((row) => row.id));
+}
 
 /**
  * The texts of some keys in every shipped language, and some more words, folded for a search

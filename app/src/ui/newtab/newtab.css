@@ -55,11 +55,19 @@ body {
   border-radius: var(--radius-2);
   color: var(--text-1);
   text-decoration: none;
+  transition:
+    background-color var(--motion-instant) var(--ease-standard),
+    transform var(--motion-instant) var(--ease-standard);
 }
 
 #tiles a:hover,
 #top a:hover {
   background: var(--surface-hover);
+}
+
+#tiles a:active,
+#top a:active {
+  transform: scale(0.97);
 }
 
 #tiles .letter,
@@ -95,7 +103,7 @@ input {
   color: var(--text-1);
   font: var(--font-size-larger) / var(--line-height-larger) var(--font-ui);
   outline: none;
-  transition: border-color var(--motion-fast);
+  transition: border-color var(--motion-fast) var(--ease-standard);
 }
 
 #private {

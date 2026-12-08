@@ -58,6 +58,8 @@ export class AppShell extends LitElement {
     drops: { state: true },
     protectedMedia: { state: true },
     stripFocus: { state: true },
+    chosenTab: { state: true },
+    closingTabs: { state: true },
   };
 
   /** Styles of the shell, scoped to its shadow root. */
@@ -246,6 +248,7 @@ export class AppShell extends LitElement {
       padding-inline-end: calc(var(--find-end, 0px) + var(--space-2));
       border-bottom: 1px solid var(--line-1);
       background: var(--surface-1);
+      animation: appear var(--motion-fast) var(--ease-out);
     }
     .find input {
       flex: none;
@@ -392,10 +395,14 @@ export class AppShell extends LitElement {
       background: transparent;
       color: inherit;
       font: inherit;
+      transition: background-color var(--motion-instant) var(--ease-standard);
     }
     .bookmarks button:hover,
     .bookmarks button[aria-expanded='true'] {
       background: var(--surface-hover);
+    }
+    .bookmarks button:active {
+      background: var(--surface-2);
     }
     .bookmarks span {
       overflow: hidden;
@@ -424,6 +431,7 @@ export class AppShell extends LitElement {
       overflow: auto hidden;
       scrollbar-width: none;
       border-inline: 1px solid transparent;
+      transition: border-color var(--motion-fast) var(--ease-standard);
     }
     .tabs[data-before] {
       border-inline-start-color: var(--line-1);
@@ -540,6 +548,15 @@ export class AppShell extends LitElement {
     }
     .tab:hover:not([aria-selected='true']) {
       background: var(--surface-hover);
+    }
+    /* A tab that a click closes fades at once, before the browser drops it. */
+    .tab[data-closing] {
+      opacity: 0.5;
+      pointer-events: none;
+      transition: opacity var(--motion-instant) var(--ease-standard);
+    }
+    .tab:active:not([aria-selected='true']) {
+      background: var(--surface-2);
     }
     .tab[aria-selected='true'] {
       color: var(--text-1);
@@ -684,6 +701,9 @@ export class AppShell extends LitElement {
     .group:hover,
     .group[data-joining] {
       background: var(--surface-hover);
+    }
+    .group:active {
+      background: var(--surface-2);
     }
     .group .dot {
       flex: none;
@@ -877,7 +897,11 @@ export class AppShell extends LitElement {
     .icon {
       transition:
         background-color var(--motion-instant) var(--ease-standard),
+        opacity var(--motion-fast) var(--ease-standard),
         transform var(--motion-instant) var(--ease-standard);
+    }
+    .icon svg {
+      transition: color var(--motion-fast) var(--ease-standard);
     }
     .icon:active:not(:disabled) {
       transform: scale(0.92);
@@ -1035,6 +1059,7 @@ export class AppShell extends LitElement {
       font: inherit;
       font-size: var(--font-size-small);
       white-space: nowrap;
+      transition: background-color var(--motion-instant) var(--ease-standard);
     }
     /* The chip of a web page opens site information; it is a button with the corners of the
        chips of the address bar, not a pill. */
@@ -1045,6 +1070,9 @@ export class AppShell extends LitElement {
     button.security:hover,
     button.security[aria-expanded='true'] {
       background: var(--surface-hover);
+    }
+    button.security:active {
+      background: var(--surface-2);
     }
     button.security:focus-visible {
       outline: 2px solid var(--focus-ring);
@@ -1091,6 +1119,9 @@ export class AppShell extends LitElement {
     .popups[aria-expanded='true'] {
       background: var(--surface-hover);
       color: var(--text-1);
+    }
+    .popups:active {
+      background: var(--surface-2);
     }
     /* The loading of the active tab, along the bottom of the toolbar. */
     .progress {
@@ -1282,6 +1313,15 @@ export class AppShell extends LitElement {
    */
   declare stripFocus: string | undefined;
   /**
+   * The tab that a click chose, which the tab strip shows as active at once, until the
+   * browser's state makes a tab active, or for {@link confirmWait} after the browser answered.
+   */
+  declare chosenTab: string | undefined;
+  /** The active tab of the browser's state when a click chose {@link chosenTab}. */
+  private chosenFrom: string | null = null;
+  /** The tabs that a click closes, which fade at once, until the browser's state drops them. */
+  declare closingTabs: ReadonlySet<string>;
+  /**
    * The tab that Enter or Space showed, or Delete closed, in the tab strip, until the state that
    * this brings: the focus stays in the strip, also when a new tab page becomes the active tab.
    */
@@ -1457,6 +1497,8 @@ export class AppShell extends LitElement {
     this.drops = undefined;
     this.protectedMedia = [];
     this.stripFocus = undefined;
+    this.chosenTab = undefined;
+    this.closingTabs = new Set();
   }
 
   override connectedCallback(): void {
@@ -1528,7 +1570,24 @@ export class AppShell extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    // The surface of the active tab slides from where it is to the tab that a click chose.
+    if (changed.has('chosenTab') && !changed.has('state') && this.hasUpdated) {
+      this.indicatorBefore = this.tabStrip?.querySelector('.indicator')?.getBoundingClientRect();
+    }
     if (changed.has('state')) {
+      // The state confirms what a click showed at once, or takes it back: the browser made a
+      // tab active since, the chosen one or another, such as a new tab of a shortcut.
+      const present = new Set(this.state.tabs.map((tab) => tab.id));
+      const chosen = this.chosenTab;
+      if (
+        chosen !== undefined &&
+        (this.state.activeTabId !== this.chosenFrom || !present.has(chosen))
+      ) {
+        this.chosenTab = undefined;
+      }
+      if ([...this.closingTabs].some((id) => !present.has(id))) {
+        this.closingTabs = new Set([...this.closingTabs].filter((id) => present.has(id)));
+      }
       this.settleOpening();
       // The state that brings the share of the divider, or another split view, ends the share
       // that the shell drew meanwhile. A drag goes on, and a state that the browser made
@@ -1583,6 +1642,10 @@ export class AppShell extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    // The tab that a click chose gets the surface of the active tab at once.
+    if (changed.has('chosenTab') && !changed.has('state') && this.chosenTab !== undefined) {
+      this.placeIndicator(true);
+    }
     if (this.addressSelected) {
       this.renderRoot.querySelector('input')?.select();
     }
@@ -2238,7 +2301,7 @@ export class AppShell extends LitElement {
     t: (key: Parameters<Translator['t']>[0]) => string,
     roving: string | null,
   ): TemplateResult {
-    const selected = tab.id === this.state.activeTabId;
+    const selected = tab.id === this.activeId;
     const title = tab.title || displayUrl(tab.url) || t('shell.untitled');
     return html`
       <div
@@ -2247,6 +2310,7 @@ export class AppShell extends LitElement {
         data-id=${tab.id}
         ?data-pinned=${tab.pinned}
         ?data-sleeping=${tab.sleeping}
+        ?data-closing=${this.closingTabs.has(tab.id)}
         data-split=${tab.split ?? nothing}
         data-group=${tab.group?.id ?? nothing}
         data-color=${tab.group?.color ?? nothing}
@@ -2613,7 +2677,24 @@ export class AppShell extends LitElement {
       this.dragEnded = false;
       return;
     }
-    void this.bridge?.invoke('tabs.activate', { tabId });
+    // A click on the active tab has nothing to show at once, and ends what a click before showed.
+    this.chosenTab = tabId === this.state.activeTabId ? undefined : tabId;
+    this.chosenFrom = this.state.activeTabId;
+    void this.bridge?.invoke('tabs.activate', { tabId }).finally(() => this.settleLater(tabId));
+  }
+
+  /**
+   * Takes back what a click showed at once for a tab when the browser's state has not shown it
+   * a while after the browser answered, as when the browser did not do it.
+   * @param tabId - The tab.
+   */
+  private settleLater(tabId: string): void {
+    setTimeout(() => {
+      if (this.chosenTab === tabId) this.chosenTab = undefined;
+      if (this.closingTabs.has(tabId)) {
+        this.closingTabs = new Set([...this.closingTabs].filter((id) => id !== tabId));
+      }
+    }, confirmWait);
   }
 
   /** Remembers where the tabs are before the browser's state changes them. */
@@ -2688,13 +2769,11 @@ export class AppShell extends LitElement {
       });
       ghosts.append(element);
       element
-        .animate(
-          [
-            { opacity: 1, transform: 'none' },
-            { opacity: 0, transform: 'scale(0.9)' },
-          ],
-          { duration: length, easing: easingOf(this, '--ease-in') },
-        )
+        // From where it stands, as a tab that a click closes has faded already.
+        .animate([{ opacity: 0, transform: 'scale(0.9)' }], {
+          duration: length,
+          easing: easingOf(this, '--ease-in'),
+        })
         .finished.finally(() => element.remove())
         .catch(() => undefined);
     }
@@ -2942,7 +3021,7 @@ export class AppShell extends LitElement {
    */
   private get draft(): string | undefined {
     if (this.opening !== undefined) return this.opening.draft;
-    const id = this.state.activeTabId;
+    const id = this.activeId;
     return id === null ? undefined : this.drafts.get(id);
   }
 
@@ -2952,7 +3031,7 @@ export class AppShell extends LitElement {
       this.requestUpdate();
       return;
     }
-    const id = this.state.activeTabId;
+    const id = this.activeId;
     if (id === null) return;
     const drafts = new Map(this.drafts);
     if (text === undefined) drafts.delete(id);
@@ -2967,7 +3046,7 @@ export class AppShell extends LitElement {
 
   /** Whose address bar it is: the tab that the New tab button opens, or the active tab. */
   private get addressOwner(): AddressOwner {
-    return this.opening ?? this.state.activeTabId;
+    return this.opening ?? this.activeId;
   }
 
   /**
@@ -3053,8 +3132,7 @@ export class AppShell extends LitElement {
       if (!kept(id)) this.addresses.delete(id);
     }
     // While a new tab opens, the address bar edits what is typed for that tab.
-    const editing =
-      this.addressFocused && this.opening === undefined ? this.state.activeTabId : null;
+    const editing = this.addressFocused && this.opening === undefined ? this.activeId : null;
     const stale = [...this.drafts.keys()].filter(
       (id) => !kept(id) || (moved.has(id) && id !== editing),
     );
@@ -3258,7 +3336,7 @@ export class AppShell extends LitElement {
 
   /** Opens a bookmark of the bookmarks bar in the active tab, or in a new one. */
   private openBarLink(url: string, newTab: boolean): void {
-    const tabId = this.state.activeTabId;
+    const tabId = this.activeId;
     void (newTab || tabId === null
       ? this.bridge?.invoke('tabs.open', { input: url })
       : this.bridge?.invoke('tabs.navigate', { tabId, input: url }));
@@ -3302,7 +3380,15 @@ export class AppShell extends LitElement {
   }
 
   private get active(): TabView | undefined {
-    return this.state.tabs.find((tab) => tab.id === this.state.activeTabId);
+    return this.state.tabs.find((tab) => tab.id === this.activeId);
+  }
+
+  /**
+   * The active tab as the shell shows it: the tab that a click chose, until the browser's state
+   * shows it, so that the address bar and the toolbar follow the tab strip at once.
+   */
+  private get activeId(): string | null {
+    return this.chosenTab ?? this.state.activeTabId;
   }
 
   private blockerLabel(tab: TabView): string {
@@ -3602,7 +3688,9 @@ export class AppShell extends LitElement {
   };
 
   private close(tabId: string): void {
-    void this.bridge?.invoke('tabs.close', { tabId });
+    // The tab fades at once; it comes back when it stays, as when its page asks first.
+    this.closingTabs = new Set([...this.closingTabs, tabId]);
+    void this.bridge?.invoke('tabs.close', { tabId }).finally(() => this.settleLater(tabId));
   }
 
   /** The find bar of the active tab, with the number of matches and the way between them. */
@@ -3792,7 +3880,7 @@ export class AppShell extends LitElement {
    */
   private action(
     action: 'back' | 'forward' | 'reload' | 'stop' | 'home',
-    tabId: string | null = this.state.activeTabId,
+    tabId: string | null = this.activeId,
   ): void {
     if (tabId !== null) {
       void this.bridge?.invoke('tabs.action', { tabId, action });
@@ -3810,7 +3898,7 @@ export class AppShell extends LitElement {
         .composedPath()
         .find((target) => target instanceof HTMLElement && target.classList.contains('pane'));
       const tabId = pane instanceof HTMLElement ? pane.dataset['id'] : undefined;
-      this.action(event.button === 3 ? 'back' : 'forward', tabId ?? this.state.activeTabId);
+      this.action(event.button === 3 ? 'back' : 'forward', tabId ?? this.activeId);
     }
   };
 
@@ -3918,7 +4006,7 @@ export class AppShell extends LitElement {
     this.suggestionsFor = this.addressOwner;
     // A chosen suggestion opens in the tab of the address bar. The browser knows the tab that
     // the New tab button opens before the shell does.
-    const tabId = this.opening === undefined ? this.state.activeTabId : this.opening.id;
+    const tabId = this.opening === undefined ? this.activeId : this.opening.id;
     void this.bridge?.invoke('omnibox.suggest', {
       text: text.slice(0, 2000),
       ...(tabId === null || tabId === undefined ? {} : { tabId }),
@@ -4058,6 +4146,8 @@ export class AppShell extends LitElement {
    * showed them, such as the moment after another site, and keeps those that it held.
    */
   private readonly onShellEnter = (): void => {
+    // A popover that a button of the rows opens finds the overlay ready.
+    this.prepareOverlay();
     if (this.state.layout.hiding?.shown !== true) return;
     clearTimeout(this.rowsTimer);
     this.rowsTimer = undefined;
@@ -4341,6 +4431,12 @@ interface Place {
 function near(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.5;
 }
+
+/**
+ * How long a tab that a click chose or closed keeps that look after the browser answered,
+ * while its state does not show the change, in milliseconds.
+ */
+const confirmWait = 1000;
 
 /** Whether two places are the same but for rounding. */
 function samePlace(a: Place, b: Place): boolean {
