@@ -22,7 +22,7 @@ import {
   track,
   windowOfOverlay,
 } from './overlays.ts';
-import { passwordVault } from './password-vault.ts';
+import { passwordVault, vaultWrites } from './password-vault.ts';
 import {
   signInOriginOf,
   type PasswordFieldReport,
@@ -60,6 +60,15 @@ export interface PasswordFilling {
    */
   submit(contents: WebContents, origin: string, login: PasswordSubmitReport): void;
 }
+
+/** A saved account as the list offers it: its id and user name, without its password. */
+interface Account {
+  readonly id: string;
+  readonly username: string;
+}
+
+/** The most sites whose accounts are kept until the vault changes. */
+const keptSites = 100;
 
 /** The list of saved accounts that a window shows below a field of a sign-in form. */
 interface AccountList {
@@ -122,6 +131,34 @@ export function passwordFilling(options: PasswordFillingOptions): PasswordFillin
   const questions = new WeakMap<WindowOverlay, SaveQuestion>();
   const watched = new WeakSet<WebContents>();
   let asked = 0;
+  /**
+   * The saved accounts of the sites whose fields asked, without their passwords, as the vault
+   * held them when it last changed. The first field of a site opens every entry, as the site of
+   * an entry is sealed with it; the fields after it, and those that ask while it reads, open
+   * none until the vault changes.
+   */
+  let kept = { writes: -1, sites: new Map<string, Promise<readonly Account[]>>() };
+
+  const accountsOf = (origin: string): Promise<readonly Account[]> => {
+    const writes = vaultWrites();
+    if (kept.writes !== writes || kept.sites.size >= keptSites) kept = { writes, sites: new Map() };
+    const sites = kept.sites;
+    let accounts = sites.get(origin);
+    if (accounts === undefined) {
+      accounts = vault().then(async (active) =>
+        active.keyStorePresent()
+          ? accountsFor(await active.lookup(origin), origin).map(({ id, username }) => ({
+              id,
+              username,
+            }))
+          : [],
+      );
+      sites.set(origin, accounts);
+      // A vault that cannot be read now is read again for the next field.
+      accounts.catch(() => sites.delete(origin));
+    }
+    return accounts;
+  };
 
   const close = (window: BrowserWindowController): void => {
     lists.delete(window);
@@ -156,7 +193,7 @@ export function passwordFilling(options: PasswordFillingOptions): PasswordFillin
     frame: WebFrameMain,
     field: NonNullable<PasswordFieldReport>,
     origin: string,
-    accounts: readonly { readonly id: string; readonly username: string }[],
+    accounts: readonly Account[],
   ): void => {
     if (window.window.isDestroyed() || contents.isDestroyed()) return;
     const shown = accounts.length > 0 && window.activeTabContents === contents;
@@ -308,10 +345,7 @@ export function passwordFilling(options: PasswordFillingOptions): PasswordFillin
       if (origin === undefined || window.activeTabContents !== contents) return;
       const request = { frame };
       asking.set(window, request);
-      vault()
-        .then(async (active) =>
-          active.keyStorePresent() ? accountsFor(await active.lookup(origin), origin) : [],
-        )
+      accountsOf(origin)
         // A vault that cannot be read now offers nothing; the settings page tells why.
         .catch(() => [])
         .then((accounts) => {

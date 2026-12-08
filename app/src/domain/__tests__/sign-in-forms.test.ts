@@ -103,6 +103,33 @@ describe('saveDecision', () => {
     });
   });
 
+  it('counts a password sent without a user name as used for the account that has it', () => {
+    // A form with a password field alone, such as the second page of a sign-in or a question
+    // for the password again, asks nothing for a password that the vault holds for the site.
+    const both = [saved('ana-id', 'ana', 'pw', 10), saved('bo-id', 'bo', 'pw', 30)];
+    expect(saveDecision(entries, sent('', 'bo-pw'), ask)).toEqual({ kind: 'used', id: 'bo-id' });
+    expect(saveDecision(entries, sent('', 'bo-pw'), { ...ask, offer: false })).toEqual({
+      kind: 'used',
+      id: 'bo-id',
+    });
+    // Of several accounts with that password, the one used last counts.
+    expect(saveDecision(both, sent('', 'pw'), ask)).toEqual({ kind: 'used', id: 'bo-id' });
+    // An account with that password of another origin is another site's.
+    expect(saveDecision(entries, sent('', 'bo-pw', 'http://example.com'), ask)).toEqual({
+      kind: 'save',
+    });
+  });
+
+  it('still offers to save a password sent without a user name that the site has not saved', () => {
+    expect(saveDecision(entries, sent('', 'new-pw'), ask)).toEqual({ kind: 'save' });
+    // A saved account without a user name gets the new password.
+    const nameless = [...entries, saved('none-id', '', 'old-pw')];
+    expect(saveDecision(nameless, sent('', 'new-pw'), ask)).toEqual({
+      kind: 'update',
+      id: 'none-id',
+    });
+  });
+
   it('asks nothing in a private window, which never writes, nor for an empty password', () => {
     for (const login of [sent('cy', 'new-pw'), sent('ana', 'new-pw'), sent('bo', 'bo-pw')]) {
       expect(saveDecision(entries, login, { ...ask, privateWindow: true })).toEqual({

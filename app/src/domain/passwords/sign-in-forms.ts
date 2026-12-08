@@ -80,7 +80,9 @@ export type SaveDecision =
  * Whether the browser asks to save a password that a sign-in form sent, as Chrome does after a
  * sign-in. A private window never asks and never writes, and neither does a form without a
  * password. A password that the vault holds already for the site and user name only counts as
- * used. Otherwise the browser asks only while people want the question and new passwords may be
+ * used, and so does a password that a form without a user name sent, such as the second page of
+ * a sign-in, when the vault holds it for the site: for the account used last of those that have
+ * it. Otherwise the browser asks only while people want the question and new passwords may be
  * saved: to update the saved password of the user name, or to save a new one.
  * @param saved - The saved passwords of the site.
  * @param sent - What the form sent.
@@ -93,10 +95,17 @@ export function saveDecision(
   state: { readonly privateWindow: boolean; readonly offer: boolean; readonly allowed: boolean },
 ): SaveDecision {
   if (state.privateWindow || sent.password === '') return { kind: 'none' };
-  const same = saved.find(
-    (entry) => entry.origin === sent.origin && entry.username === sent.username,
-  );
-  if (same?.password === sent.password) return { kind: 'used', id: same.id };
+  const site = saved.filter((entry) => entry.origin === sent.origin);
+  const same = site.find((entry) => entry.username === sent.username);
+  const used =
+    sent.username === ''
+      ? site
+          .filter((entry) => entry.password === sent.password)
+          .toSorted((a, b) => b.lastUsed - a.lastUsed)[0]
+      : same?.password === sent.password
+        ? same
+        : undefined;
+  if (used !== undefined) return { kind: 'used', id: used.id };
   if (!state.offer || !state.allowed) return { kind: 'none' };
   return same === undefined ? { kind: 'save' } : { kind: 'update', id: same.id };
 }

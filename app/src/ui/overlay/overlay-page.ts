@@ -361,6 +361,7 @@ export class OverlayPage extends LitElement {
       .accounts {
         overflow-y: auto;
       }
+      .accounts:focus-visible,
       .accounts li:focus-visible {
         outline-offset: -2px;
       }
@@ -680,9 +681,10 @@ export class OverlayPage extends LitElement {
   /** The screen or window chosen in the picker. */
   declare chosen: string | undefined;
   /**
-   * Whether the buttons of a question take clicks. They do a moment after the question shows,
-   * as in other browsers, so the second click of a double click on the question before does
-   * not answer this one.
+   * Whether the buttons of a question, or the saved accounts of a list, take clicks and keys.
+   * They do a moment after the question or the list shows, as in other browsers, so the second
+   * click of a double click on what was there before, or a key meant for the page, does not
+   * answer this one.
    */
   declare armed: boolean;
   /** The saved account of the list that has the focus, or -1. */
@@ -813,10 +815,16 @@ export class OverlayPage extends LitElement {
       );
       return;
     }
-    // The Down arrow key in the field gives the saved accounts the focus, on their first one.
+    // The saved accounts below a field take a choice only a moment after they showed or moved
+    // to another field. The Down arrow key in the field gives the list the focus, on none of
+    // them yet: the next Down goes to the first.
     if (next.kind === 'passwordAccounts') {
+      this.arm((now) => now === next);
       if (next.keyboard && (previous?.kind !== 'passwordAccounts' || !previous.keyboard)) {
-        void this.updateComplete.then(() => this.focusAccount(0));
+        this.account = -1;
+        void this.updateComplete.then(() =>
+          this.renderRoot.querySelector<HTMLElement>('.current .accounts')?.focus(),
+        );
       }
       if (previous?.kind !== 'passwordAccounts') this.account = -1;
       return;
@@ -1294,12 +1302,14 @@ export class OverlayPage extends LitElement {
 
   /**
    * The saved accounts of a site below a field of its sign-in form, which fill in the one that
-   * is clicked, or chosen with the arrow keys and Enter once the keyboard gave the list the focus.
+   * is clicked, or chosen with the arrow keys and Enter once the keyboard gave the list the focus,
+   * from a moment after the list showed.
    */
   private renderAccounts(content: PasswordAccounts): TemplateResult {
     return html`<ul
       class="suggestions accounts"
       role="listbox"
+      tabindex="-1"
       aria-label=${this.t('overlay.passwordAccounts', { site: content.site })}
       @keydown=${this.onAccountKey}
     >
@@ -1309,9 +1319,12 @@ export class OverlayPage extends LitElement {
             role="option"
             tabindex="-1"
             aria-selected=${index === this.account ? 'true' : 'false'}
+            aria-disabled=${this.armed ? 'false' : 'true'}
             @mousedown=${(event: MouseEvent) => event.preventDefault()}
             @focus=${() => (this.account = index)}
-            @click=${() => this.chooseSavedAccount(index)}
+            @click=${() => {
+              if (this.armed) this.chooseSavedAccount(index);
+            }}
           >
             <span class="kind" aria-hidden="true">${keyIcon}</span>
             <span class="title">${username === '' ? this.t('passwords.noUser') : username}</span>
@@ -1326,7 +1339,10 @@ export class OverlayPage extends LitElement {
     options[Math.min(Math.max(index, 0), options.length - 1)]?.focus();
   }
 
-  /** The arrow keys, Home and End move through the saved accounts; Enter and Space fill one. */
+  /**
+   * The arrow keys, Home and End move through the saved accounts; Enter fills the one that has
+   * the focus, once the list takes a choice. Space, which scrolls pages, chooses nothing.
+   */
   private readonly onAccountKey = (event: KeyboardEvent): void => {
     const last = this.content?.kind === 'passwordAccounts' ? this.content.accounts.length - 1 : -1;
     const at = this.account;
@@ -1334,7 +1350,9 @@ export class OverlayPage extends LitElement {
       event.key === 'ArrowDown'
         ? (at + 1) % (last + 1)
         : event.key === 'ArrowUp'
-          ? (at - 1 + last + 1) % (last + 1)
+          ? at <= 0
+            ? last
+            : at - 1
           : event.key === 'Home'
             ? 0
             : event.key === 'End'
@@ -1343,9 +1361,9 @@ export class OverlayPage extends LitElement {
     if (next !== undefined && last >= 0) {
       event.preventDefault();
       this.focusAccount(next);
-    } else if ((event.key === 'Enter' || event.key === ' ') && at >= 0) {
+    } else if (event.key === 'Enter' && at >= 0) {
       event.preventDefault();
-      this.chooseSavedAccount(at);
+      if (this.armed) this.chooseSavedAccount(at);
     }
   };
 

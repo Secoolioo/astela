@@ -31,11 +31,12 @@ If the key is lost for good, as after a move of your profile to another computer
 
 When you sign in on a site with a password that you typed, Astela asks over the page: **Save the password for** the site? The question shows the user name, which you can change, and hides the password. **Save** keeps both in the vault; **Not now** closes the question, saves nothing and asks again at your next sign-in. If Astela has saved a password for that site and user name and you signed in with another one, it asks **Update the password for** the site? instead, and **Update** replaces the saved password.
 
-Astela asks once the page leaves after you sent the form, pressed Enter in it or clicked one of its buttons, or when the password field goes away within ten seconds, as on pages that sign you in without leaving. It does not check whether the sign-in worked, so if you mistyped, choose **Not now**. Astela asks nothing:
+Astela asks once the page leaves after you sent the form, pressed Enter in it or clicked one of its buttons, or when the password field goes away within ten seconds, as on pages that sign you in without leaving. A button that shows the password as text, or hides it again, sends nothing, and when you type in the password field again after sending, Astela takes the password that you send next. It does not check whether the sign-in worked, so if you mistyped, choose **Not now**. Astela asks nothing:
 
 - in a private window,
 - while **Offer to save passwords** is off, or your organization turned it off,
 - when you signed in with the password that Astela has saved for that site and user name,
+- when a form without a user name, such as the second page of a sign-in, sent a password that Astela has saved for that site,
 - without a key store on Linux (see above),
 - for a sign-in form in a frame of another site than the page,
 - while the tab of the form is not the one that the window shows, or another question shows.
@@ -44,7 +45,13 @@ There is no **Never for this site** yet.
 
 ## Signing in with a saved password
 
-Astela never fills in a form by itself when a page opens. Click into the user name or the password field of a sign-in form, or press the Down arrow key there, and a list below the field shows the user names that you saved for exactly this site: the same `https` or `http`, host and port, so a password saved for `https://example.com` is not offered on `http://example.com` or on `https://www.example.com`. Click a user name, or choose it with the arrow keys and Enter, and Astela fills in the user name and the password. Escape closes the list, and so does a click elsewhere or a scroll of the page. The list holds user names only, the most recently used first.
+Astela never fills in a form by itself when a page opens. Click into the user name or the password field of a sign-in form, or press the Down arrow key there, and a list below the field shows the user names that you saved for exactly this site: the same `https` or `http`, host and port, so a password saved for `https://example.com` is not offered on `http://example.com` or on `https://www.example.com`. Click a user name, and Astela fills in the user name and the password. With the keyboard, the Down arrow key in the field takes you into the list, the next Down arrow key to the first user name, and Enter chooses the one that you are on; Space chooses nothing. Escape closes the list, and so does a click elsewhere or a scroll of the page. The list holds user names only, the most recently used first.
+
+So that a page cannot make you choose an account without seeing where it goes:
+
+- The list takes a choice only half a second after it shows. Until then, a click or Enter on a user name does nothing.
+- A field that the page hides, makes transparent or very small gets no list, and neither does a field that something else on the page covers when you press the Down arrow key in it.
+- Astela fills in only the form of the field that you clicked into or pressed the key in, and only while that field still shows and has the focus. If the page hid the field or moved the focus away, it fills in nothing.
 
 A sign-in form in a frame of a page gets the list only when the frame and the whole page around it belong to the same site; a frame of another site gets nothing, even when you saved a password for its site.
 

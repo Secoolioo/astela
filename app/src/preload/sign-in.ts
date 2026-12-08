@@ -7,11 +7,15 @@
  * A click into the user name or the password field of a sign-in form, or the Down arrow key in
  * one, asks the browser for the saved accounts of the frame's site, which it lists below the
  * field; the list closes when the field loses the focus, on Escape, or when the page scrolls.
- * The browser sends the account that the person chose to this frame alone, which fills it into
- * the form of that field. The password that a person typed goes to the browser, which may ask to
- * save it, once the person sent the form, pressed Enter in it or clicked a button, and then the
- * page left, or the field left the page within ten seconds: the signs of a sign-in that Chrome
- * looks for as well.
+ * Only a field that shows asks: one that is hidden, transparent or smaller than a few pixels, as
+ * a page could put over a button or give the focus with a script, gets no list. The browser
+ * sends the account that the person chose to this frame alone, which fills it into the form of
+ * that field while the field still shows and has the focus. The password that a person typed
+ * goes to the browser, which may ask to save it, once the person sent the form, pressed Enter in
+ * it or clicked a button, and then the page left, or the field left the page within ten seconds:
+ * the signs of a sign-in that Chrome looks for as well. A button that shows the password as text,
+ * or hides it again, sends nothing, and what the person types after a send is what the next send
+ * takes.
  */
 
 /** The fields of a sign-in form: its first password field, and the user name field before it. */
@@ -39,23 +43,51 @@ export interface SignInMessages {
 /** The longest user name and password that the browser takes, as the vault keeps them. */
 const textLimit = 1024;
 
+/** The smallest field, in CSS pixels each way, that the saved accounts are listed for. */
+const minSize = 8;
+
 /** The kinds of fields that hold a user name. */
 const textTypes = new Set(['text', 'email', 'tel']);
 
 /**
- * The sign-in form of a field, when the field is its password field or its user name field: the
- * fields of its form, or of its document or shadow root outside forms.
+ * The fields that the person typed a password into. They stay password fields when a button of
+ * the page shows the password as text, so that the form sends what the person typed last.
+ */
+const secrets = new WeakSet<HTMLInputElement>();
+
+/** What hides an element for the checks of visibility: CSS, and full transparency. */
+const hidden = { opacityProperty: true, visibilityProperty: true };
+
+/**
+ * Whether a field holds a password: a password field, or one that the person typed one into.
+ * @param input - The field.
+ */
+function secret(input: HTMLInputElement): boolean {
+  return input.type === 'password' || secrets.has(input);
+}
+
+/**
+ * The fields that a sign-in form of a field consists of: those of its form, or of its document
+ * or shadow root outside forms.
+ * @param field - The field.
+ */
+function scopeOf(field: HTMLInputElement): Element | Document | ShadowRoot | undefined {
+  const scope = field.form ?? field.getRootNode();
+  return scope instanceof Element || scope instanceof Document || scope instanceof ShadowRoot
+    ? scope
+    : undefined;
+}
+
+/**
+ * The sign-in form of a field, when the field is its password field or its user name field.
  * @param field - The field.
  */
 function signInOf(field: HTMLInputElement): SignIn | undefined {
-  const password = field.type === 'password';
-  if (!password && !textTypes.has(field.type)) return undefined;
-  const scope = field.form ?? field.getRootNode();
-  if (!(scope instanceof Element || scope instanceof Document || scope instanceof ShadowRoot)) {
-    return undefined;
-  }
+  const password = secret(field);
+  const scope = scopeOf(field);
+  if ((!password && !textTypes.has(field.type)) || scope === undefined) return undefined;
   const inputs = [...scope.querySelectorAll('input')];
-  const first = inputs.findIndex((input) => input.type === 'password');
+  const first = inputs.findIndex(secret);
   const found = inputs[first];
   if (found === undefined) return undefined;
   const username = inputs.slice(0, first).findLast((input) => textTypes.has(input.type));
@@ -69,17 +101,44 @@ function elementOf(event: Event): EventTarget | undefined {
 
 /**
  * Where a field lies, in the CSS pixels of the top frame of its page, through the frames of the
- * same site around it; the browser lists nothing for a frame inside one of another site.
+ * same site around it, while the person can mean it: while it has the focus, is at least
+ * `minSize` pixels each way, and neither it nor a frame around it is hidden or fully
+ * transparent. A key, which the person did not aim at the field, also needs the middle of the
+ * field in view of each frame and not under anything else; a click on the field shows as much.
+ * The browser lists nothing for a frame inside one of another site.
  * @param field - The field.
+ * @param key - Whether a key asked, rather than a click.
+ * @returns Where the field lies, or `undefined` while it does not show.
  */
-function placeOf(field: Element): { x: number; y: number; width: number; height: number } {
+function placeOf(
+  field: HTMLInputElement,
+  key: boolean,
+): { x: number; y: number; width: number; height: number } | undefined {
   const box = field.getBoundingClientRect();
+  const root = field.getRootNode();
   let { x, y } = box;
-  for (let frame = window.frameElement; frame !== null;) {
-    const outer = frame.getBoundingClientRect();
-    x += outer.x + frame.clientLeft;
-    y += outer.y + frame.clientTop;
-    frame = frame.ownerDocument.defaultView?.frameElement ?? null;
+  let middleX = x + box.width / 2;
+  let middleY = y + box.height / 2;
+  if (box.width < minSize || box.height < minSize) return undefined;
+  if (!(root instanceof Document || root instanceof ShadowRoot) || root.activeElement !== field) {
+    return undefined;
+  }
+  let at: DocumentOrShadowRoot = root;
+  for (let element: Element | null = field; element !== null;) {
+    if (!element.checkVisibility(hidden)) return undefined;
+    if (key && at.elementFromPoint(middleX, middleY) !== element) return undefined;
+    const frame: Element | null = element.ownerDocument.defaultView?.frameElement ?? null;
+    if (frame !== null) {
+      const outer = frame.getBoundingClientRect();
+      const left = outer.x + frame.clientLeft;
+      const top = outer.y + frame.clientTop;
+      x += left;
+      y += top;
+      middleX += left;
+      middleY += top;
+      at = frame.ownerDocument;
+    }
+    element = frame;
   }
   return { x, y, width: box.width, height: box.height };
 }
@@ -117,17 +176,24 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     messages.send('passwords.field', null);
   };
   const offer = (field: HTMLInputElement, keyboard: boolean): void => {
+    const place = placeOf(field, keyboard);
+    if (place === undefined) return;
     asked = field;
     listed = true;
-    messages.send('passwords.field', { ...placeOf(field), keyboard });
+    messages.send('passwords.field', { ...place, keyboard });
     target.addEventListener('scroll', hide, { capture: true, passive: true, once: true });
   };
   const report = (): void => {
+    const sending = login;
+    withdraw();
+    if (sending !== undefined) messages.send('passwords.submit', sending);
+    typed = undefined;
+  };
+  // What a send took goes to the browser no more.
+  const withdraw = (): void => {
     clearInterval(checks);
     target.removeEventListener('beforeunload', report);
-    if (login !== undefined) messages.send('passwords.submit', login);
     login = undefined;
-    typed = undefined;
   };
   // The person sent the form: its password goes to the browser once the page leaves, or once the
   // field leaves the page, as after the sign-in of a page that stays.
@@ -152,14 +218,33 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     (event) => {
       if (!event.isTrusted) return;
       const element = elementOf(event);
+      const field = typed;
       if (element instanceof HTMLInputElement && signInOf(element) !== undefined) {
         offer(element, false);
       } else if (
-        typed !== undefined &&
+        field !== undefined &&
         element instanceof Element &&
         element.closest('button,[type=submit],[type=image],[role=button]') !== null
       ) {
         sent();
+        // A button that showed the password as text, or hid it again, sent nothing: the field
+        // that shows the password now, in place of the other one or as itself with another
+        // type, holds what the person types on.
+        const scope = scopeOf(field);
+        const type = field.type;
+        setTimeout(() => {
+          const visible = field.getClientRects().length > 0;
+          if (typed !== field || field.value === '' || (field.type === type && visible)) return;
+          const shown = visible
+            ? field
+            : [...(scope?.querySelectorAll('input') ?? [])].find(
+                (input) => input.value === field.value && input.getClientRects().length > 0,
+              );
+          if (shown === undefined) return;
+          withdraw();
+          secrets.add(shown);
+          typed = shown;
+        });
       }
     },
     true,
@@ -170,10 +255,15 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
       const key = event.key;
       if ((key !== 'ArrowDown' && key !== 'Escape' && key !== 'Enter') || !event.isTrusted) return;
       const field = elementOf(event);
-      if (!(field instanceof HTMLInputElement) || signInOf(field) === undefined) return;
+      // A key that is held down repeats; it counts once.
+      if (!(field instanceof HTMLInputElement) || event.repeat || signInOf(field) === undefined) {
+        return;
+      }
       if (key === 'Escape') hide();
       else if (key === 'Enter') sent();
-      else if (!event.altKey && !event.ctrlKey && !event.metaKey) offer(field, true);
+      else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        offer(field, true);
+      }
     },
     true,
   );
@@ -181,7 +271,11 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     'input',
     (event) => {
       const field = elementOf(event);
-      if (field instanceof HTMLInputElement && field.type === 'password' && event.isTrusted) {
+      // What the person types after a send shows that it did not sign in: the next send takes
+      // what the field holds then.
+      if (field instanceof HTMLInputElement && secret(field) && event.isTrusted) {
+        withdraw();
+        secrets.add(field);
         typed = field;
       }
     },
@@ -201,8 +295,11 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     },
     true,
   );
+  // The chosen account fills only the field that asked, while it still shows and has the focus.
   messages.on('passwords.fill', (_event, fill) => {
-    const fields = asked?.isConnected === true ? signInOf(asked) : undefined;
+    const field = asked;
+    const fields =
+      field !== undefined && placeOf(field, false) !== undefined ? signInOf(field) : undefined;
     asked = undefined;
     if (typeof fill !== 'object' || fill === null || !('username' in fill) || !('password' in fill))
       return;

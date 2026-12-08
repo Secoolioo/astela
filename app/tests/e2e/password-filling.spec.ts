@@ -1,6 +1,7 @@
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import {
   FixtureServer,
+  focusPage,
   launch,
   pressNative,
   shellState,
@@ -88,6 +89,28 @@ async function inOverlay(browser: Browser, find: (overlay: Page) => Locator): Pr
   return found;
 }
 
+/** Waits a moment longer than the list of saved accounts takes before it takes a choice. */
+function afterAMoment(): Promise<void> {
+  return new Promise((done) => setTimeout(done, 1000));
+}
+
+/**
+ * Everything that the page of an overlay holds: the content that the browser process sent it,
+ * the values of its fields, and its document with the open shadow roots in which it shows the
+ * content, which `content()` alone leaves out.
+ */
+async function heldByOverlay(overlay: Page): Promise<string> {
+  const data = await overlay.evaluate(() => {
+    const page = document.querySelector('overlay-page');
+    const fields = [...(page?.shadowRoot?.querySelectorAll('input') ?? [])];
+    return JSON.stringify({
+      content: (page as { content?: unknown } | null)?.content ?? null,
+      fields: fields.map((field) => field.value),
+    });
+  });
+  return `${data}\n${await overlay.content({ includeShadow: true })}`;
+}
+
 /**
  * Waits as long as a question to save a password or a list of saved accounts takes to show,
  * and counts those that the overlays of the windows show then.
@@ -110,10 +133,53 @@ function saveQuestion(browser: Browser, origin = server.origin, update = false):
   return inOverlay(browser, (overlay) => overlay.getByRole('dialog', { name: title }));
 }
 
-/** The list of the saved accounts of a site below a field of its sign-in form. */
-function accountList(browser: Browser, origin = server.origin): Promise<Locator> {
+/**
+ * The list of the saved accounts of a site below a field of its sign-in form, once it takes a
+ * choice, a moment after it showed.
+ */
+async function accountList(browser: Browser, origin = server.origin): Promise<Locator> {
   const name = `Saved passwords for ${siteOf(origin)}`;
-  return inOverlay(browser, (overlay) => overlay.getByRole('listbox', { name }));
+  const list = await inOverlay(browser, (overlay) => overlay.getByRole('listbox', { name }));
+  await expect(list.getByRole('option').first()).toBeEnabled();
+  return list;
+}
+
+/**
+ * Lists the saved accounts for the password field of the sign-in form with the keyboard, lets
+ * the page make a change while the list has the focus and takes a choice, and chooses the first
+ * account.
+ */
+async function chooseAfter(
+  browser: Browser,
+  page: Page,
+  change: () => Promise<void>,
+): Promise<void> {
+  await page.getByLabel('Password').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowDown');
+  const list = await accountList(browser);
+  await afterAMoment();
+  await change();
+  await list.page().keyboard.press('ArrowDown');
+  await list.page().keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await afterAMoment();
+}
+
+/** Counts from now on the fields that ask the browser process for the saved accounts. */
+async function countFieldReports(browser: Browser): Promise<void> {
+  await browser.main.evaluate(({ ipcMain }) => {
+    const counter = globalThis as { fieldReports?: number };
+    counter.fieldReports = 0;
+    ipcMain.on('passwords.field', (_event, field: unknown) => {
+      if (field !== null) counter.fieldReports = (counter.fieldReports ?? 0) + 1;
+    });
+  });
+}
+
+/** How many fields asked for the saved accounts since the count started. */
+function fieldReports(browser: Browser): Promise<number> {
+  return browser.main.evaluate(() => (globalThis as { fieldReports?: number }).fieldReports ?? 0);
 }
 
 /** Opens the settings in the tab of the first window. */
@@ -181,10 +247,13 @@ test('asks to save the password of a sign-in, and fills it in on the next visit 
     await signIn(page, 'ana', 'first-secret');
     await expect(page).toHaveTitle('Fixture signed in');
     const question = await saveQuestion(browser);
-    // The question shows the user name, which can change, but never the password.
+    // The question shows the user name, which can change, but the overlay never gets the
+    // password.
     await expect(question.getByLabel('User name')).toHaveValue('ana');
     await expect(question.getByRole('img', { name: 'Hidden' })).toBeVisible();
-    expect(await question.page().content()).not.toContain('first-secret');
+    const asking = await heldByOverlay(question.page());
+    expect(asking).toContain('ana');
+    expect(asking).not.toContain('first-secret');
     await question.getByRole('button', { name: 'Save' }).click();
     await expect(question).toBeHidden();
 
@@ -201,21 +270,32 @@ test('asks to save the password of a sign-in, and fills it in on the next visit 
     await page.getByLabel('User name').click();
     const list = await accountList(browser);
     await expect(list.getByRole('option')).toHaveText(['ana']);
-    expect(await list.page().content()).not.toContain('first-secret');
+    const listing = await heldByOverlay(list.page());
+    expect(listing).toContain('ana');
+    expect(listing).not.toContain('first-secret');
     await list.getByRole('option', { name: 'ana' }).click();
     await expect(page.getByLabel('User name')).toHaveValue('ana');
     await expect(page.getByLabel('Password')).toHaveValue('first-secret');
     await expect(list).toBeHidden();
 
-    // The Down arrow key opens the list with the keyboard, where Enter chooses the account.
+    // The Down arrow key opens the list with the keyboard, on no account yet: the next Down
+    // goes to the first, and Enter chooses it, while Space, which scrolls pages, does not.
     page = await open(browser, signInAt());
     await page.getByLabel('Password').click();
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
     await page.keyboard.press('ArrowDown');
-    const option = (await accountList(browser)).getByRole('option', { name: 'ana' });
+    const keyboardList = await accountList(browser);
+    await expect(keyboardList).toBeFocused();
+    const option = keyboardList.getByRole('option', { name: 'ana' });
+    await expect(option).toHaveAttribute('aria-selected', 'false');
+    await keyboardList.page().keyboard.press('ArrowDown');
     await expect(option).toBeFocused();
-    await option.page().keyboard.press('Enter');
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await keyboardList.page().keyboard.press(' ');
+    await afterAMoment();
+    await expect(page.getByLabel('Password')).toHaveValue('');
+    await keyboardList.page().keyboard.press('Enter');
     await expect(page.getByLabel('User name')).toHaveValue('ana');
     await expect(page.getByLabel('Password')).toHaveValue('first-secret');
 
@@ -317,6 +397,161 @@ test('fills saved passwords into a frame of the page’s own site, never into a 
     await expect(own.getByLabel('Password')).toHaveValue('own-secret');
     await expect(other.getByLabel('User name')).toHaveValue('');
     await expect(other.getByLabel('Password')).toHaveValue('');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('takes no choice from the list of saved accounts in the moment after it shows', async () => {
+  const browser = await start();
+  try {
+    await signInAndSave(browser, 'ana', 'first-secret');
+    const page = await open(browser, signInAt());
+    // A click that comes as the list shows, such as the second click of a double click on the
+    // page, lands on its first account at once.
+    const [overlay] = overlays(browser);
+    if (overlay === undefined) throw new Error('No overlay');
+    await overlay.evaluate(() => {
+      const root = document.querySelector('overlay-page')?.shadowRoot;
+      (window as { early?: Promise<string | null> }).early = new Promise((done) => {
+        const observer = new MutationObserver(() => {
+          const option = root?.querySelector<HTMLElement>('.accounts [role="option"]');
+          if (option === null || option === undefined) return;
+          observer.disconnect();
+          option.click();
+          done(option.getAttribute('aria-disabled'));
+        });
+        if (root !== null && root !== undefined) {
+          observer.observe(root, { childList: true, subtree: true });
+        }
+      });
+    });
+    await page.getByLabel('User name').click();
+    const disabled = await overlay.evaluate(
+      () => (window as { early?: Promise<string | null> }).early,
+    );
+    await afterAMoment();
+    await expect(page.getByLabel('Password')).toHaveValue('');
+    expect(disabled).toBe('true');
+    // A moment later, the click chooses the account.
+    await (await accountList(browser)).getByRole('option', { name: 'ana' }).click();
+    await expect(page.getByLabel('User name')).toHaveValue('ana');
+    await expect(page.getByLabel('Password')).toHaveValue('first-secret');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('lists the saved accounts for no field that the page hides, makes transparent or covers', async () => {
+  const browser = await start();
+  try {
+    await signInAndSave(browser, 'ana', 'first-secret');
+    const page = await open(browser, `${server.origin}/sign-in-hidden.html`);
+    // The page gave the focus to a password field of a pixel that nobody sees, and Down, as for
+    // scrolling, lists nothing there.
+    await focusPage(browser, page);
+    await expect(page.getByLabel('Invisible password')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    expect(await shownAfterAWhile(browser, 'listbox')).toBe(0);
+    // A click on the button Next lands in the transparent password field over it.
+    const next = await page.getByRole('button', { name: 'Next' }).boundingBox();
+    if (next === null) throw new Error('The button Next does not show');
+    await page.mouse.click(next.x + next.width / 2, next.y + next.height / 2);
+    await expect(page.getByLabel('Transparent password')).toBeFocused();
+    expect(await shownAfterAWhile(browser, 'listbox')).toBe(0);
+    // A field under something else that the page gives the focus gets no list for Down either.
+    await page.getByLabel('Covered password').focus();
+    await page.keyboard.press('ArrowDown');
+    expect(await shownAfterAWhile(browser, 'listbox')).toBe(0);
+    // The form that shows lists the account.
+    await page.getByLabel('User name', { exact: true }).click();
+    await expect((await accountList(browser)).getByRole('option')).toHaveText(['ana']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('fills nothing into a field that the page hid or took the focus from after the list showed', async () => {
+  const browser = await start();
+  try {
+    await signInAndSave(browser, 'ana', 'first-secret');
+    const page = await open(browser, signInAt());
+    const username = page.getByLabel('User name');
+    const password = page.getByLabel('Password');
+    // The page makes the field transparent while the list has the focus.
+    await chooseAfter(browser, page, async () => {
+      await password.evaluate((field) => (field.style.opacity = '0'));
+    });
+    await expect(username).toHaveValue('');
+    await expect(password).toHaveValue('');
+    // The page gives the focus to its button.
+    await password.evaluate((field) => (field.style.opacity = ''));
+    await chooseAfter(browser, page, async () => {
+      await page.getByRole('button', { name: 'Sign in' }).evaluate((button) => button.focus());
+    });
+    await expect(username).toHaveValue('');
+    await expect(password).toHaveValue('');
+    // The field that still shows and has the focus gets the account.
+    await chooseAfter(browser, page, () => Promise.resolve());
+    await expect(username).toHaveValue('ana');
+    await expect(password).toHaveValue('first-secret');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('saves the password that the person typed last, also after a button showed it', async () => {
+  const browser = await start();
+  try {
+    let page = await open(browser, `${server.origin}/sign-in-show.html`);
+    // The person sees a typo once the button shows the password, and corrects it.
+    await page.getByLabel('User name', { exact: true }).fill('ana');
+    await page.getByLabel('Password', { exact: true }).fill('hunter3');
+    await page.getByRole('button', { name: 'Show password' }).click();
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+    await page.getByLabel('Password', { exact: true }).fill('hunter2');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveTitle('Fixture signed in');
+    await (await saveQuestion(browser)).getByRole('button', { name: 'Save' }).click();
+    let settings = await openSettings(browser);
+    await expectSaved(settings, 1);
+    await expectPassword(settings, `ana · ${siteOf()}`, 'hunter2');
+
+    // Where the button puts a text field in place of the password field, the question waits for
+    // the sign-in, and takes what the person typed on in the text field.
+    page = await open(browser, `${server.origin}/sign-in-show.html?swap`);
+    await page.getByLabel('Other user name').fill('bo');
+    await page.getByLabel('Other password', { exact: true }).fill('half');
+    await page.getByRole('button', { name: 'Show the other password' }).click();
+    const plain = page.getByLabel('Other password as text');
+    await expect(plain).toHaveValue('half');
+    expect(await shownAfterAWhile(browser, 'dialog')).toBe(0);
+    await plain.fill('half-and-more');
+    await page.getByRole('button', { name: 'Sign in elsewhere' }).click();
+    await expect(page).toHaveTitle('Fixture signed in');
+    await (await saveQuestion(browser)).getByRole('button', { name: 'Save' }).click();
+    settings = await openSettings(browser);
+    await expectSaved(settings, 2);
+    await expectPassword(settings, `bo · ${siteOf()}`, 'half-and-more');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('asks once for the Down arrow key that the person holds down in a field', async () => {
+  const browser = await start();
+  try {
+    await countFieldReports(browser);
+    // The site has no saved password, so no list takes the focus, and the key repeats in the
+    // field for as long as it is held.
+    const page = await open(browser, signInAt());
+    await page.getByLabel('User name').click();
+    await expect.poll(() => fieldReports(browser)).toBe(1);
+    for (let i = 0; i < 10; i += 1) await page.keyboard.down('ArrowDown');
+    await page.keyboard.up('ArrowDown');
+    await expect.poll(() => fieldReports(browser)).toBe(2);
+    await afterAMoment();
+    expect(await fieldReports(browser)).toBe(2);
   } finally {
     await browser.close();
   }
