@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture after media</title>
+  </head>
+  <body>
+    <h1>Fixture after media</h1>
+    <p>A video file sent the tab on to this page, which nobody touches.</p>
+    <script>
+      // What the page gets without a click, which the test reads: whether it has an activation
+      // within 3 s of its start, and whether a window and a sound that it starts then, after a
+      // click from its own script, get past the browser.
+      window.report = { active: false, sticky: false, opened: 'pending', play: 'pending' };
+      const since = Date.now();
+      const tryOpen = () => {
+        const active = navigator.userActivation.isActive;
+        if (!active && Date.now() - since < 3000) {
+          setTimeout(tryOpen, 50);
+          return;
+        }
+        report.active = active;
+        report.sticky = navigator.userActivation.hasBeenActive;
+        // The frame preload tells the browser of a click while the page has an activation.
+        document.body.click();
+        report.opened = window.open('/opened.html?after-media') === null ? 'blocked' : 'opened';
+        new Audio('/clip.webm').play().then(
+          () => (report.play = 'resolved'),
+          (error) => (report.play = error.name),
+        );
+      };
+      tryOpen();
+    </script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-import type { Input, WebContents, WebContentsView } from 'electron';
+import { ipcMain, type Input, type WebContents, type WebContentsView } from 'electron';
 import type { TabId, TabProblem } from '../../domain/tabs/tab-service.ts';
 import { noAppRegionCss } from '../../shared/app-region.ts';
 import { sameZoom, zoomFactors } from '../../shared/zoom.ts';
@@ -7,7 +7,6 @@ import { DocumentRequests, documentOf } from '../../domain/blocker/document-requ
 import type { CoverEnd, TabCover, WindowHost, WebPages } from './browser-window.ts';
 import { followActivation, pageActivations } from './page-activation.ts';
 import { typesText } from './tab-activity.ts';
-import { pageToolsWorld } from '../../shared/isolated-worlds.ts';
 
 /** The document that each view of a web page shows, whose blocked requests the shield counts. */
 const documents = new WeakMap<WebContents, DocumentRequests>();
@@ -37,7 +36,8 @@ export const webPages: WebPages = {
 /**
  * Follows the events of a new view of a web page: what keeps its tab awake, the visits that
  * the history records, the pages that could not load or whose renderer is gone, the zoom of
- * each site, the pages that stop answering, and the icon and the sound of the page.
+ * each site, the pages that stop answering, and the icon and the sound of the page. It also
+ * answers a video or sound file of the page whether the window shows the view.
  * @param host - The window.
  * @param id - The tab of the view.
  * @param view - The view.
@@ -55,20 +55,11 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
   // in which no preload runs, and every document gets the style sheet again once it is
   // parsed, in case no preload ran in it either.
   if (adopted) keepAppRegionsOut(contents);
-  // A video or sound file that the tab shows by itself plays, as in Chrome.
-  let commits = 0;
-  contents.on('did-navigate', () => {
-    commits += 1;
-  });
-  contents.on('dom-ready', () => {
-    keepAppRegionsOut(contents);
-    const loaded = commits;
-    playMediaFile(
-      contents,
-      () => commits === loaded,
-      () => host.shown.includes(view),
-    );
-  });
+  contents.on('dom-ready', () => keepAppRegionsOut(contents));
+  // A video or sound file that the tab shows by itself asks whether the window shows the tab, and
+  // waits until it does (`media-file.ts`).
+  answerMediaFiles();
+  showing.set(contents, () => host.shown.includes(view));
   // The shield counts the blocked requests of the document on screen, from its commit on, and
   // those that it made before the browser saw it commit; a download or a stop, which commit no
   // document, leaves the count of the page, and what a page that went still sends counts for no
@@ -586,60 +577,52 @@ function withoutHash(address: string): string {
   return hash === -1 ? address : address.slice(0, hash);
 }
 
-/** Whether a page shows a video or sound file by itself, as Chromium shows such a file. */
-const mediaFile =
-  "/^(audio|video)\\//.test(document.contentType) && document.querySelector('video, audio') !== null";
+/** Whether the window shows each web page, which a video or sound file of the page asks. */
+const showing = new WeakMap<WebContents, () => boolean>();
+
+/** The web pages whose video or sound file waits for the window to show them. */
+const waitingMedia = new WeakSet<WebContents>();
+
+/** Whether the browser process answers the video and sound files of web pages. */
+let answering = false;
 
 /**
- * Starts the video or sound of such a page, unless it started already; the user gesture that it
- * runs with lets it play sound.
+ * Answers the video or sound file that a tab shows by itself whether the window shows the tab,
+ * at once, as the page waits for the answer (`media-file.ts`); a file in a tab in the background
+ * learns once the tab shows. A page of no tab counts as shown, as for Chromium. The answer lets
+ * the page call `play()`, as its own scripts could, and gives it no user activation. A file that
+ * the browser's rule still keeps from starting has the browser load its page again, as the reload
+ * of a person does: that keeps the override of the user agent, so the new document keeps
+ * Chromium's rule, and Electron sends no form with `POST` again. Only the top frame of a tab's
+ * page asks, while the page still shows the file's address.
  */
-const startMediaFile = `(() => {
-  const media = /^(audio|video)\\//.test(document.contentType)
-    ? document.querySelector('video, audio')
-    : null;
-  if (media !== null && media.paused && media.currentTime === 0) {
-    media.play().catch(() => undefined);
-  }
-})()`;
-
-/** The starts of video or sound files that wait for their tabs to show, by page. */
-const waitingMedia = new WeakMap<WebContents, () => void>();
-
-/**
- * Plays a video or sound file that a tab shows by itself, as Chrome does, where the rule for
- * sound would keep it paused until a click. Chromium shows such a file in a page without any
- * script of a site, so the user gesture that starts it lets nothing else happen. A tab in the
- * background starts it once it shows, as in Chrome. Both scripts run apart from the page's own.
- * @param contents - The page of the tab, whose document has been parsed.
- * @param same - Whether the page still shows that document.
- * @param showing - Whether the window shows the page.
- */
-function playMediaFile(contents: WebContents, same: () => boolean, showing: () => boolean): void {
-  void contents
-    .executeJavaScriptInIsolatedWorld(pageToolsWorld, [{ code: mediaFile }])
-    .then((media) => {
-      if (media !== true || contents.isDestroyed() || !same()) return;
-      const start = (): void => {
-        if (contents.isDestroyed() || !same()) return;
-        void contents
-          .executeJavaScriptInIsolatedWorld(pageToolsWorld, [{ code: startMediaFile }], true)
-          .catch(() => undefined);
-      };
-      if (showing()) start();
-      else waitingMedia.set(contents, start);
-    })
-    .catch(() => undefined);
+function answerMediaFiles(): void {
+  if (answering) return;
+  answering = true;
+  ipcMain.on('page.shown', (event) => {
+    const shown = showing.get(event.sender)?.() ?? true;
+    if (!shown) waitingMedia.add(event.sender);
+    event.returnValue = shown;
+  });
+  ipcMain.on('page.loadAgain', (event, address: unknown) => {
+    const contents = event.sender;
+    if (
+      showing.has(contents) &&
+      event.senderFrame?.parent === null &&
+      address === contents.getURL()
+    ) {
+      contents.reload();
+    }
+  });
 }
 
 /**
- * Starts the video or sound file of a page whose tab shows now, if it waits for that.
- * @param contents - The page.
+ * Tells the video or sound file of a page that waits for the window to show the page that it
+ * does now.
+ * @param contents - The page that the window shows now.
  */
 function startWaitingMedia(contents: WebContents): void {
-  const start = waitingMedia.get(contents);
-  waitingMedia.delete(contents);
-  start?.();
+  if (waitingMedia.delete(contents) && !contents.isDestroyed()) contents.send('page.shown');
 }
 
 /**

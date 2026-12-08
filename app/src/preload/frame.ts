@@ -7,6 +7,7 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { noAppRegionCss } from '../shared/app-region.ts';
 import { scriptletWorld } from '../shared/isolated-worlds.ts';
 import { guardCredentials, watchKeySystems, type SecurityKeyReport } from './page-world.ts';
+import { playMediaFile } from './media-file.ts';
 import { startOver, watchTabOut } from './tab-out.ts';
 
 /**
@@ -21,8 +22,10 @@ import { startOver, watchTabOut } from './tab-out.ts';
  * (`page-world.ts`); Windows shows its own dialog. A request for protected playback that fails
  * tells the browser once, which says why the site cannot play its video or music. In the top
  * frame, Tab past the end of the page, or Shift+Tab past its start, tells the browser, which
- * moves the focus on to the toolbar (`tab-out.ts`). It also tells the browser of the clicks that
- * activate the page, for its pop-up blocker. The script exposes nothing else to the page.
+ * moves the focus on to the toolbar (`tab-out.ts`), and a video or sound file that the tab shows
+ * by itself plays once the tab shows, without a user activation (`media-file.ts`). It also tells
+ * the browser of the clicks that activate the page, for its pop-up blocker. The script exposes
+ * nothing else to the page.
  */
 
 /** A procedural rule: the elements of its selector are hidden or changed by its directive. */
@@ -169,10 +172,25 @@ if (isFrameRules(rules)) {
 }
 
 // The keys that leave the page go on in the toolbar, and those from the toolbar start the page
-// over at its start or its end.
+// over at its start or its end. A video or sound file that the tab shows by itself plays once
+// the window shows the tab, which only the browser process knows. The browser process loads the
+// page again where it has to; a page that was loaded again, for that or by a person, waits for a
+// click instead.
 if (window.top === window) {
   watchTabOut(window, document, (reverse) => ipcRenderer.send('page.tabOut', reverse));
   ipcRenderer.on('page.tabIn', (_event, reverse: unknown) => startOver(document, reverse === true));
+  playMediaFile(document, {
+    shown: () => ipcRenderer.sendSync('page.shown') === true,
+    whenShown: (listener) => {
+      ipcRenderer.once('page.shown', () => listener());
+    },
+    loadAgain: () => {
+      const [navigation] = performance.getEntriesByType('navigation');
+      if (navigation instanceof PerformanceNavigationTiming && navigation.type !== 'reload') {
+        ipcRenderer.send('page.loadAgain', location.href);
+      }
+    },
+  });
 }
 
 // The wrappers of the page's own world, before the page's scripts. A frame whose world runs no

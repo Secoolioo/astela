@@ -461,7 +461,7 @@ export interface WebPages {
   applyDefaultZoom(host: WindowHost, factor: number): void;
   /** Takes note of a key that reaches a web page, which may type text into it. */
   typed(host: WindowHost, contents: WebContents, input: Input): void;
-  /** Tells that the window shows a page now, which starts a video or sound file that waits. */
+  /** Tells that the window shows a page now, whose video or sound file may wait for that. */
   shown(contents: WebContents): void;
   /** Looks for text in a tab's page, or for its next or previous match. */
   find(host: WindowHost, id: TabId, query: string, forward: boolean, next: boolean): void;
@@ -1417,10 +1417,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     const contents = entry.view.webContents;
     if (entry.page === undefined && !contents.isDestroyed()) {
       this.tabs.update(id, { zoom: entry.cover?.zoom ?? contents.getZoomFactor() });
-      if (before !== id) {
-        this.options.onPageEvent?.(this, id, contents, 'shown');
-        this.webPages().loaded?.shown(contents);
-      }
+      if (before !== id) this.options.onPageEvent?.(this, id, contents, 'shown');
     }
     this.layout();
     // A page that took the focus keeps it; a change of the pages alone moves no focus, such as
@@ -1533,7 +1530,8 @@ export class BrowserWindowController implements Disposable, TabViewPort {
   /**
    * Attaches the view of a page to the window, where the content area shows it. The overlay
    * stays above it, so that no page covers a popover or a question, and so does the shell while
-   * rows that hide show over the pages.
+   * rows that hide show over the pages. A video or sound file of the page that waited for its
+   * tab to show plays now (`media-file.ts`).
    * @param view - The view.
    * @param index - Its place among the views of the content area; the last without it.
    */
@@ -1543,6 +1541,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     this.window.contentView.addChildView(view);
     this.rows?.attached();
     this.overlay?.raise();
+    this.webPages().loaded?.shown(view.webContents);
   }
 
   /**

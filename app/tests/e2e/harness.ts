@@ -60,6 +60,8 @@ function contentType(file: string): string {
   if (file.endsWith('.png')) return 'image/png';
   if (file.endsWith('.pdf')) return 'application/pdf';
   if (file.endsWith('.webm')) return 'video/webm';
+  // The general type of Ogg files that servers often send, which Chromium shows as a media file.
+  if (file.endsWith('.ogg')) return 'application/ogg';
   return 'text/html; charset=utf-8';
 }
 
@@ -112,6 +114,7 @@ export class FixtureServer {
       const name =
         new URL(request.url ?? '/', 'http://x').pathname.replace(/^\//, '') || 'index.html';
       const file = name.replace(/[^a-z0-9.-]/gi, '');
+      const refresh = /[?&]refresh=(\/[a-z0-9.-]+)(?:&|$)/i.exec(request.url ?? '')?.[1] ?? null;
       const answer = (): void => {
         served.answered = Date.now();
         try {
@@ -123,9 +126,12 @@ export class FixtureServer {
             ...(/[?&]attachment(?:&|$)/.test(request.url ?? '')
               ? { 'content-disposition': 'attachment' }
               : {}),
+            // With ?refresh=/page.html, the browser goes on to that page at once, as a server
+            // can send it on with a `Refresh` header.
+            ...(refresh === null ? {} : { refresh: `0; url=${refresh}` }),
           };
-          // Videos come in the parts that their player asks for.
-          const part = file.endsWith('.webm')
+          // Videos and sounds come in the parts that their player asks for.
+          const part = /\.(?:webm|ogg)$/.test(file)
             ? rangeOf(request.headers.range, body.length)
             : undefined;
           if (part === null) {

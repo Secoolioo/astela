@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture media opener</title>
+  </head>
+  <body>
+    <h1>Fixture media opener</h1>
+    <button id="open" type="button">Open the video file</button>
+    <a id="clip" href="clip.webm">The video file</a>
+    <script>
+      // What the page gets through the video file that a click on the button opens, which the
+      // test reads: whether the file's page has an activation within 3 s of its start, and
+      // whether a window that the page then opens through it, after a click on it from this
+      // page's script, gets past the browser.
+      window.report = { active: false, sticky: false, opened: 'pending' };
+      document.getElementById('open').addEventListener('click', () => {
+        const media = window.open('/clip.webm');
+        let since;
+        const tryOpen = () => {
+          // The window shows an empty page of this site until the file's page commits.
+          const shown = media.document.contentType === 'video/webm';
+          if (shown) since ??= Date.now();
+          const active = shown && media.navigator.userActivation.isActive;
+          if (!active && (since === undefined || Date.now() - since < 3000)) {
+            setTimeout(tryOpen, 50);
+            return;
+          }
+          report.active = active;
+          report.sticky = media.navigator.userActivation.hasBeenActive;
+          media.document.body.click();
+          report.opened = media.open('/opened.html?through-media') === null ? 'blocked' : 'opened';
+        };
+        tryOpen();
+      });
+    </script>
+  </body>
+</html>
