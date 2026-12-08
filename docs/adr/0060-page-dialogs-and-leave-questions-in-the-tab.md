@@ -4,6 +4,8 @@
 
 Accepted. Amends [ADR 0034](0034-overlay-view-for-popovers-and-prompts.md) with a question over a part of the window, which takes the focus and follows that part instead of closing, and [ADR 0053](0053-sleeping-tabs-and-an-exact-session.md), whose rule that the browser never asks a page now holds for the closes that the browser makes itself: a tab that people close asks its page, when they typed into it. Built in 0.1.0-beta.7, after the early test of the newest build.
 
+As of December 2026, everything in the Decision is built, and `main` still does what it says. Two points differ from the wording below. `page.prompt` is the second synchronous channel of the frame preload next to `blocker.frame`, so the browser's own views still use no synchronous IPC, while web frames have two ([ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md), [IPC](../architecture/ipc.md#no-synchronous-ipc)). And the question to stay is still a box of the system (`dialog.showMessageBoxSync` in `app/src/main/leave-prompt.ts`); the question in the overlay, which the Consequences name as a later refinement, is not built.
+
 ## Date
 
 2026-11-15

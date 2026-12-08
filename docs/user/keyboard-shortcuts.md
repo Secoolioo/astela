@@ -12,7 +12,7 @@ A shortcut needs Ctrl or Alt, on macOS Control or Command, or it is a function k
 
 ## Commands without a shortcut
 
-Some commands have no shortcut until you give one to them: **Duplicate the tab**, **Close the other tabs**, **Close the tabs to the right** (**Close the tabs below** while the tab strip is at a side), **Pin or unpin the tab**, **Mute or unmute the tab**, **Swap the sides of the split view**, **Add the tab to a new group**, **Next workspace**, **Previous workspace**, **Show the workspaces**, **Picture in picture**, **Turn hiding the toolbar on or off**, **Save the page as PDF**, **About Astela** and **Quit Astela**, and on macOS **Go to the next pane** and **Go to the previous pane**. The commands of a tab act on the active tab, as the items of the [menu of a tab](tabs.md#the-menu-of-a-tab) act on their tab, and closing the other tabs or those to the right leaves pinned tabs open there too. Once a command has a shortcut, the menu of the active tab or the browser menu shows it next to the item. On macOS, `Command+Q` quits Astela in any case: the settings show it in the row of **Quit Astela**, where it stays next to a shortcut of your own.
+Some commands have no shortcut until you give one to them: **Duplicate the tab**, **Close the other tabs**, **Close the tabs to the right** (**Close the tabs below** while the tab strip is at a side), **Pin or unpin the tab**, **Mute or unmute the tab**, **Swap the sides of the split view**, **Add the tab to a new group**, **Next workspace**, **Previous workspace**, **Show the workspaces**, **Picture in picture**, **Turn hiding the toolbar on or off**, **Save the page as PDF**, **About Astela** and **Quit Astela**, and, depending on the system: on Windows and Linux **Open the settings**, which the menu of the browser opens; on macOS **Move the tab to the left**, **Move the tab to the right**, **Go to the next pane**, **Go to the previous pane** and **Open the menu**, as the menu bar of macOS opens the menus. The commands of a tab act on the active tab, as the items of the [menu of a tab](tabs.md#the-menu-of-a-tab) act on their tab, and closing the other tabs or those to the right leaves pinned tabs open there too. Once a command has a shortcut, the menu of the active tab or the browser menu shows it next to the item. On macOS, `Command+Q` quits Astela in any case: the settings show it in the row of **Quit Astela**, where it stays next to a shortcut of your own.
 
 ## Windows and Linux
 
@@ -61,7 +61,7 @@ Some commands have no shortcut until you give one to them: **Duplicate the tab**
 | View the source                | `Ctrl+U`                                        |
 | Developer tools                | `F12` or `Ctrl+Shift+I`                         |
 
-None of these shortcuts combines Ctrl and Alt. Windows reports the AltGr key as Ctrl+Alt, so AltGr keeps typing characters such as `@`, `€` or `{`.
+**Open the settings** has no shortcut on Windows and Linux; you can give it one. None of these shortcuts combines Ctrl and Alt. Windows reports the AltGr key as Ctrl+Alt, so AltGr keeps typing characters such as `@`, `€` or `{`.
 
 `Ctrl+D` adds the page to the bookmarks bar and opens the popover of the star, where the bookmark gets its name and folder; on a page with a bookmark, it opens the popover of that bookmark ([bookmarks](bookmarks.md)).
 
@@ -108,7 +108,7 @@ None of these shortcuts combines Ctrl and Alt. Windows reports the AltGr key as 
 | View the source                | `Command+Option+U`                                                    |
 | Developer tools                | `Command+Option+I`                                                    |
 
-`Command+Left Arrow` and `Command+Right Arrow` move the cursor to the start and the end of the line, as everywhere on macOS, so they do not go back and forward. `Command+Tab` switches between apps. **Open the menu** has no shortcut on macOS, whose menu bar opens the menus of Astela; you can give it one.
+`Command+Left Arrow` and `Command+Right Arrow` move the cursor to the start and the end of the line, as everywhere on macOS, so they do not go back and forward. `Command+Tab` switches between apps. **Open the menu**, **Go to the next pane**, **Go to the previous pane**, **Move the tab to the left** and **Move the tab to the right** have no shortcut on macOS; its menu bar opens the menus of Astela. You can give each of them one.
 
 On keyboard layouts that need Option, or Option and Shift, to type `[` and `]`, such as German or French, press Command together with the keys that type the bracket.
 

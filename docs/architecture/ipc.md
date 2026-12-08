@@ -11,7 +11,7 @@ Astela's user interface runs in sandboxed renderers, and its logic runs in the b
 | Shell view, one per window   | `app://shell`                                                                                                   | `preload/shell.ts`                         | `shell`                                   |
 | Overlay view, created lazily | `app://overlay`                                                                                                 | `preload/page.ts` with the scope `overlay` | `overlay`                                 |
 | Internal pages               | `app://settings`, `app://history`, `app://downloads`, `app://theme-editor`, `app://diagnostics`, `app://newtab` | `preload/page.ts`                          | one per page, for example `page:settings` |
-| Web tabs                     | the web                                                                                                         | none                                       | none                                      |
+| Web tabs                     | the web                                                                                                         | the frame preload `preload/frame.ts`       | none                                      |
 
 The `data-service` utility process does not use renderer IPC. It talks to the browser process over a `MessagePort` (see [data.md](data.md)). [overview.md](overview.md) describes the process model as a whole.
 
@@ -69,13 +69,42 @@ flowchart LR
 - **One preload per view type:** `shell.ts` and `page.ts` in `app/src/preload/`; the overlay uses `page.ts` with its own scope. Each exposes only `invoke(channel, payload)` and `subscribe(event)`, and only for the channels its view may use. No renderer gets a generic `ipcRenderer`.
 - **Isolation:** the shell, the overlay and the internal pages run sandboxed, with `contextIsolation` and without Node integration.
 - **Size:** the preload has a budget of 20 KB (see [performance.md](performance.md)).
-- **Web tabs** get no preload and no bridge. The browser's own scripts for pages, such as the reader view's, run in an isolated world of their own, world 1002, and give their answer through Electron's call, which the browser process checks against a valibot schema; no channel leads from them to the browser. The media script of picture in picture runs the same way in the main frame, and in a frame of another site in that frame's own world, through `WebFrameMain.executeJavaScript`; its reports pass `MediaReportSchema`. The reader view checks the page of the active tab by itself once its main frame has loaded ([ADR 0057](../adr/0057-reader-view-and-picture-in-picture-in-isolated-worlds.md)). The one planned exception is the content blocker (M2), which uses its own frame preload for cosmetic filtering.
+- **Web tabs** get no bridge and no capability: the frame preload of the content blocker (`frame.ts`) runs in every frame of a web session, but it exposes no channel to the page (see [the frame preload](#the-frame-preload)). The browser's own scripts for pages, such as the reader view's, run in an isolated world of their own, world 1002, and give their answer through Electron's call, which the browser process checks against a valibot schema; no channel leads from them to the browser. The media script of picture in picture runs the same way in the main frame, and in a frame of another site in that frame's own world, through `WebFrameMain.executeJavaScript`; its reports pass `MediaReportSchema`. The reader view checks the page of the active tab by itself once its main frame has loaded ([ADR 0057](../adr/0057-reader-view-and-picture-in-picture-in-isolated-worlds.md)).
 
 Web tabs also cannot navigate to, embed or load `app://` pages. That guard belongs to the kernel and cannot be disabled (see [modules.md](modules.md)).
 
+## The frame preload
+
+The frame preload (`app/src/preload/frame.ts`) is the only preload that web pages get. Every web session registers it with `session.registerPreloadScript({ type: 'frame' })`, and the web views set `nodeIntegrationInSubFrames`, so it runs in every frame of a page, in iframes too. It runs sandboxed, with context isolation and without Node. It has no bridge: it exposes no `invoke`, no `subscribe` and no object to the page, and its messages go to listeners that the browser process checks itself (`app/src/main/web-frames.ts`, `blocker-frames.ts`), not through the `IpcRouter`. A listener answers only frames of web sessions, reads the address and the origin from the sending frame instead of the message, and checks the payload.
+
+What it puts into the page's own world, with `contextBridge.executeInMainWorld`, before the page's scripts run:
+
+- **`prompt()`:** a function in place of Electron's, which only throws. It asks the browser the question of the page with the synchronous message `page.prompt`. The preload installs it again on `document-start`, as Electron sets its own again in an iframe after the preload ran ([ADR 0060](../adr/0060-page-dialogs-and-leave-questions-in-the-tab.md)).
+- **Protected playback:** a wrapper that watches the requests of a key system (`watchKeySystems` in `app/src/preload/page-world.ts`) and reports the first one that fails, other than Clear Key, with `media.protected`.
+- **Security keys and passkeys:** on Linux and macOS, a wrapper of `navigator.credentials.create()` and `get()` (`guardCredentials`) that reports when a request starts and ends and can end it when the browser cancels it. Windows shows its own dialog, so the wrapper is not installed there ([ADR 0064](../adr/0064-web-features-that-electron-shows-no-ui-for.md)).
+
+Electron sends each of these functions as its source text, so each keeps everything it needs inside itself, and what it reports goes to a function of the preload's world, which the page cannot reach. A frame whose world runs no scripts, such as a sandboxed one, gets no wrapper. Beside these, the preload gives the frame a user style sheet against `app-region`, the hiding rules and the scriptlets of the content blocker (`webFrame.insertCSS`, and `webFrame.executeJavaScript`, or an isolated world for the scriptlets that ask for one), and, in embedded frames of other sites, a script that hides cookies.
+
+Its channels:
+
+| Channel            | Kind                     | When                                                     | Answer or effect                                                                                                       |
+| ------------------ | ------------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `blocker.frame`    | synchronous (`sendSync`) | once, when a frame starts                                | the rules of the content blocker for the frame's address                                                               |
+| `page.prompt`      | synchronous (`sendSync`) | when a page calls `prompt()`                             | the text, or `null` for Cancel                                                                                         |
+| `blocker.elements` | `invoke`                 | when the frame reports new classes, ids and link targets | generic hiding rules that match them                                                                                   |
+| `page.activation`  | `send`                   | a click that activated the frame, at most every 100 ms   | counts for the pop-up blocker of the tab ([ADR 0061](../adr/0061-pop-up-blocker-and-compact-popups.md))                |
+| `page.tabOut`      | `send`, top frame only   | Tab leaves the end of the page, or Shift+Tab its start   | the window moves the focus to the toolbar ([ADR 0065](../adr/0065-keyboard-focus-between-the-toolbar-and-the-page.md)) |
+| `page.tabIn`       | browser to frame         | the focus comes into the page from the toolbar           | starts the page over at its start or its end                                                                           |
+| `media.protected`  | `send`                   | a request for protected playback fails                   | marks the tab of the page                                                                                              |
+| `webauthn.request` | `send`, Linux and macOS  | a request for a security key starts or ends              | the browser shows or ends a question                                                                                   |
+| `webauthn.cancel`  | browser to frame         | the person cancels the question                          | ends the wrapped request with `NotAllowedError`                                                                        |
+
 ## No synchronous IPC
 
-- Astela uses no synchronous IPC. Every call is asynchronous, so no renderer ever sits blocked waiting for the browser process.
+- The browser's own views use no synchronous IPC. Every call of the shell, the overlay and the internal pages is asynchronous, so none of them ever sits blocked waiting for the browser process.
+- Two channels of the frame preload are synchronous, because a script of a page waits for the answer: `blocker.frame` and `page.prompt`. Both come from web frames only, and no other channel is synchronous.
+  - `blocker.frame` is sent once when a frame starts. The scriptlets of the content blocker must run before the page's own scripts, and an answer that comes later is too late ([ADR 0028](../adr/0028-content-blocker-rules-through-a-frame-preload.md)). The browser process answers when the rules are ready, without blocking its own thread. On the first page after the start, the answer waits for the filter engine, at most one second; the reader view gets empty rules.
+  - `page.prompt` is sent when a page calls `prompt()`, which returns its value to the script that called it, as in other browsers. The browser process always answers it, with the text or with `null`, also for a closed tab, a navigation and a sender that is no page of a web session ([ADR 0060](../adr/0060-page-dialogs-and-leave-questions-in-the-tab.md)).
 - State flows from the browser process to the UI as a snapshot followed by patches. Patches are batched per frame, so a burst of changes reaches the UI as one update per frame.
 - The shell renders from the merged settings snapshot, so values set by policy do not visibly change after the first paint (see [settings-policy-theme.md](settings-policy-theme.md)).
 - Blocking work, such as SQLite queries and hashing, runs in utility processes, never on the main thread.

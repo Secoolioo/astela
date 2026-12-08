@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. [ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md) makes an exception for the two channels of the content blocker's frame preload.
+Accepted. [ADR 0028](0028-content-blocker-rules-through-a-frame-preload.md) makes an exception for the two channels of the content blocker's frame preload. As of December 2026, the frame preload also sends `page.prompt`, which is synchronous too ([ADR 0060](0060-page-dialogs-and-leave-questions-in-the-tab.md)), and the messages `page.activation`, `page.tabOut`, `media.protected` and `webauthn.request`, which the browser's own listeners check without the `IpcRouter`; see [IPC](../architecture/ipc.md#the-frame-preload). The typed client and the fuzzing of every contract are not built yet.
 
 ## Date
 
