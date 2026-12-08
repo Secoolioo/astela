@@ -87,6 +87,8 @@ export class PolicyService implements Disposable {
   private recommended = new Map<string, EffectivePolicy>();
   private statusList: readonly PolicyStatus[] = [];
   private errorList: readonly PolicyReadError[] = [];
+  /** The values of the last read, with those that unread sources kept. */
+  private lastRead: readonly RawPolicyValue[] | undefined;
   private reading: Promise<readonly string[]> | undefined;
 
   /** Fires with the names of policies whose effective value or ignored values changed. */
@@ -170,12 +172,20 @@ export class PolicyService implements Disposable {
       values.push(...result.values);
       errors.push(...result.errors);
     }
-    let raw: readonly RawPolicyValue[] = values;
-    if (errors.length > 0 && values.length === 0 && this.cache !== undefined) {
-      raw = this.cacheable(this.cache.read() ?? values);
-    } else {
-      this.cache?.write(this.cacheable(values));
-    }
+    // A source that could not be read keeps the values that it had: those of the last read or,
+    // before the first read since the start, those of the cache, which survive a restart. A
+    // value that a source read now takes the place of a kept one.
+    const unread = errors.filter((error) => error.unread === true).map((error) => error.source);
+    const before =
+      unread.length === 0 ? [] : (this.lastRead ?? this.cacheable(this.cache?.read() ?? []));
+    const kept = before.filter(
+      (value) =>
+        unread.some((source) => isWithin(value.source, source)) &&
+        !values.some((read) => sameSetting(read, value)),
+    );
+    const raw = [...values, ...kept];
+    this.lastRead = raw;
+    this.cache?.write(this.cacheable(raw));
     this.errorList = errors;
     const changed = this.apply(raw);
     this.reporter.report(this.statusList, errors);
@@ -319,4 +329,21 @@ export class PolicyService implements Disposable {
 /** Sort key for precedence: mandatory before recommended, machine before user. */
 function rank(value: RawPolicyValue): number {
   return (value.level === 'mandatory' ? 0 : 2) + (value.scope === 'machine' ? 0 : 1);
+}
+
+/**
+ * Whether a value comes from a source or from a place inside it, such as a key of the hive
+ * `HKLM` or a file of a folder.
+ */
+function isWithin(valueSource: string, source: string): boolean {
+  return (
+    valueSource === source ||
+    valueSource.startsWith(`${source}\\`) ||
+    valueSource.startsWith(`${source}/`)
+  );
+}
+
+/** Whether two values set the same policy at the same level and scope. */
+function sameSetting(a: RawPolicyValue, b: RawPolicyValue): boolean {
+  return a.name === b.name && a.level === b.level && a.scope === b.scope;
 }
