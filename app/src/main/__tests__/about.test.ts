@@ -138,13 +138,23 @@ describe('showAbout', () => {
     expect(JSON.stringify(boxes.map((box) => box.options.detail))).not.toContain('English');
   });
 
-  it('asks to move an app on a read-only volume to Applications, in the language of the browser', () => {
-    showAbout(window(), updatesIn({ kind: 'disabled', reason: 'location' }));
-    chooseLanguage('de');
-    showAbout(window(), updatesIn({ kind: 'disabled', reason: 'location' }));
+  it('asks to move an app on a read-only volume to Applications and to open it there, in the language of the browser', () => {
+    const location: UpdateState = { kind: 'disabled', reason: 'location' };
+    showAbout(window(), updatesIn(location));
+    // Only an app of macOS runs from a read-only volume, and macOS has English texts of its own.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    try {
+      showAbout(window(), updatesIn(location));
+      chooseLanguage('de');
+      showAbout(window(), updatesIn(location));
+    } finally {
+      if (platform !== undefined) Object.defineProperty(process, 'platform', platform);
+    }
     expect(boxes.map(updateLine)).toEqual([
-      'Move Astela to the Applications folder to get updates.',
-      'Verschiebe Astela in den Ordner „Programme“, damit es Updates erhält.',
+      'Move Astela to the Applications folder and open it from there to get updates.',
+      'Move Astela to the Applications folder and open it from there to get updates.',
+      'Verschiebe Astela in den Ordner „Programme“ und öffne es dort, damit es Updates erhält.',
     ]);
   });
 

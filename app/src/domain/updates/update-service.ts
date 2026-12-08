@@ -104,8 +104,10 @@ export interface UpdateServiceOptions {
    * With `permissions`, they may not, as on a Mac where IT installed the browser for every
    * user: Squirrel would ask for the password of an administrator at every quit, and the
    * installation gets its updates from IT. With `volume`, it is on a read-only volume, as an
-   * app of macOS that runs from its disk image or from the copy of App Translocation, which
-   * updates once people move it to Applications.
+   * app of macOS that runs from its disk image or from the copy of App Translocation, and
+   * people may write to Applications, so it updates once they move it there and open it from
+   * there. Where they may not, as standard users of macOS, it is `permissions`, as moving it
+   * would need an administrator and bring no updates.
    */
   readonly readOnly?: 'permissions' | 'volume' | undefined;
   /** Whether the build carries update keys; without them, nothing can be verified. */
