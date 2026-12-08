@@ -377,7 +377,7 @@
   "settings.tabPosition.keywords": "vertical sidebar tab strip",
   "settings.startupPage.keywords": "restore session start",
   "settings.searchEngine.keywords": "address bar web search",
-  "settings.contentBlocker.keywords": "ads adblock adblocker ad blocker tracker filter lists",
+  "settings.contentBlocker.keywords": "ads adblock adblocker ad-blocker ad blocker tracker filter lists",
   "settings.sitePermissions.keywords": "camera microphone location notifications clipboard pop-ups popups",
   "settings.changedOnly": "Show changed settings",
   "settings.changedNone": "No setting differs from its default.",

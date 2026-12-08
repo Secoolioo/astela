@@ -577,7 +577,7 @@ export class SettingsPage extends LitElement {
       button:hover {
         background: var(--surface-hover);
       }
-      select:hover {
+      select:hover:not(:disabled) {
         background: var(--surface-hover);
       }
       button:not(.primary):active:not(:disabled) {

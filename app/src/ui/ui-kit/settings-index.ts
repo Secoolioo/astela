@@ -395,6 +395,9 @@ export const settingsIndex: readonly SettingsSection[] = [
           'settings.contentBlockerNote',
           'settings.contentBlocker.keywords',
         ],
+        // The name that the shield and its popover give the content blocker names this row, not
+        // the row of the toolbar, whose choice of the shield has the same name.
+        words: Object.values(catalogs).map((catalog) => catalog['shell.blocker']),
       },
       {
         id: 'contentBlocker.cookieNotices',

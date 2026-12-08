@@ -206,6 +206,21 @@ describe('exactRows', () => {
     expect(named('DuckDuckGo')).toContain('search.urlTemplate');
   });
 
+  // The search holds the texts of both languages, so each name works on the English page and on
+  // the German one. The toolbar's choice of the shield is called Content blocker as well, but the
+  // setting that the name stands for is the content blocker's own.
+  it.each([
+    'AdBlocker',
+    'Adblocker',
+    'Ad-Blocker',
+    'ad blocker',
+    'content blocker',
+    'Inhaltsblocker',
+    'Werbeblocker',
+  ])('names the content blocker for %s', (query) => {
+    expect(named(query)).toEqual(['contentBlocker.enabled']);
+  });
+
   it('names none for an empty search or one that is only part of a word', () => {
     expect(named('')).toEqual([]);
     expect(named('adbl')).toEqual([]);

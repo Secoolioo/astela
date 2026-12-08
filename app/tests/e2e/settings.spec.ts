@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1156,11 +1156,22 @@ test('names closing the tabs to the right after the tabs below while the tab str
   await expect(row).toContainText('Close the tabs to the right');
 });
 
-test('underlines the setting that the search names, also by a name that it does not show', async () => {
+/** The names that people give the content blocker, in English and German. */
+const blockerNames = [
+  'AdBlocker',
+  'Adblocker',
+  'Ad-Blocker',
+  'ad blocker',
+  'content blocker',
+  'Inhaltsblocker',
+  'Werbeblocker',
+];
+
+test('underlines the setting that the search names, also by a name that it does not show, in English and German', async () => {
   const page = await openSettings();
   const search = page.getByRole('searchbox', { name: 'Search settings' });
   const name = page.locator('[data-row="contentBlocker.enabled"] .label > :first-child');
-  for (const query of ['AdBlocker', 'Werbeblocker', 'block ads']) {
+  for (const query of [...blockerNames, 'block ads']) {
     await search.fill(query);
     await expect(name).toHaveText('Block ads and trackers');
     await expect(name).toHaveCSS('text-decoration-style', 'wavy');
@@ -1171,6 +1182,21 @@ test('underlines the setting that the search names, also by a name that it does 
   await expect(name).toBeVisible();
   await expect(page.locator('[data-match]')).toHaveCount(0);
   await search.fill('');
+
+  await browser.close();
+  browser = await launch([], { settings: { 'i18n.language': 'de' } });
+  const field = browser.shell.getByRole('textbox', { name: 'Adress- und Suchleiste' });
+  await field.fill('app://settings');
+  await field.press('Enter');
+  const german = await waitForPage(browser, (url) => url.startsWith('app://settings'));
+  const suche = german.getByRole('searchbox', { name: 'Einstellungen durchsuchen' });
+  const label = german.locator('[data-row="contentBlocker.enabled"] .label > :first-child');
+  for (const query of blockerNames) {
+    await suche.fill(query);
+    await expect(label).toHaveText('Werbung und Tracker blockieren');
+    await expect(label).toHaveCSS('text-decoration-style', 'wavy');
+    await expect(german.locator('[data-match]')).toHaveCount(1);
+  }
 });
 
 test('shows the shortcut that the system gives Quit Astela, next to one of its own', async () => {
@@ -1401,4 +1427,26 @@ test('turns sleeping tabs off and chooses after how long they sleep, in English 
   await expect(nach).toHaveValue('3600');
   await expect(nach.locator('option')).toHaveCount(8);
   await expect(nach.locator('option').first()).toHaveText('5 Minuten');
+});
+
+/** The background color of an element, as its page computes it. */
+function backgroundOf(element: Locator): Promise<string> {
+  return element.evaluate((node) => getComputedStyle(node).backgroundColor);
+}
+
+test('lights up a choice under the pointer, but not one that cannot be changed', async () => {
+  await browser.close();
+  browser = await launch([], { settings: { 'tabs.sleep': false } });
+  const page = await openSettings();
+  // Without motion, the color under the pointer shows at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const language = page.getByRole('combobox', { name: 'Language of the browser' });
+  const after = page.getByRole('combobox', { name: 'Put tabs to sleep after' });
+  await expect(after).toBeDisabled();
+  const rest = await backgroundOf(after);
+  await language.hover();
+  await expect.poll(() => backgroundOf(language)).not.toBe(rest);
+  await after.hover();
+  await expect.poll(() => after.evaluate((node) => node.matches(':hover'))).toBe(true);
+  expect(await backgroundOf(after)).toBe(rest);
 });

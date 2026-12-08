@@ -377,7 +377,7 @@
   "settings.tabPosition.keywords": "vertikal seitenleiste tableiste",
   "settings.startupPage.keywords": "sitzung wiederherstellen start",
   "settings.searchEngine.keywords": "adressleiste websuche",
-  "settings.contentBlocker.keywords": "werbung werbeblocker adblocker tracker filterlisten",
+  "settings.contentBlocker.keywords": "werbung werbeblocker adblocker ad-blocker tracker filterlisten",
   "settings.sitePermissions.keywords": "kamera mikrofon standort benachrichtigungen zwischenablage pop-ups popups",
   "settings.changedOnly": "Geänderte Einstellungen zeigen",
   "settings.changedNone": "Keine Einstellung weicht von ihrem Standard ab.",
