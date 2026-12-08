@@ -33,7 +33,8 @@ export function tabWindowOf(popup: BrowserWindowController): BrowserWindowContro
 export function openForPopup(popup: BrowserWindowController, url: string, activate: boolean): void {
   const target = tabWindowOf(popup);
   if (target === undefined) {
-    popup.windows?.open(url, { private: popup.isPrivate, workspace: popup.tabs.workspace });
+    const place = { private: popup.isPrivate, workspace: popup.tabs.workspace };
+    if (popup.windows?.mayOpen(place) === true) popup.windows.open(url, place);
     return;
   }
   target.tabs.open(url, { activate });

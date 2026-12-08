@@ -1360,6 +1360,16 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     }
     certificateOverride = override;
   });
+  // Developer tools that are open close once a policy turns them off, as in Chrome. As with
+  // their key, they close after the event that read the policies.
+  policies.onDidChange(() => {
+    if (developerTools()) return;
+    setTimeout(() => {
+      for (const contents of webContents.getAllWebContents()) {
+        if (!contents.isDestroyed() && contents.isDevToolsOpened()) contents.closeDevTools();
+      }
+    }, 0);
+  });
 
   // Everything that is not needed for the first window loads after its shell, such as the
   // updates and what puts tabs to sleep that were not used for a while.

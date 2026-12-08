@@ -399,9 +399,12 @@ export function webRequests(options: WebRequestOptions): WebRequests {
       private: options.isPrivate(opener.session),
       workspace: window?.tabs.workspaceOf(window.tabIdOf(opener) ?? ''),
     };
+    // Once a policy turns private windows off, a private window opens no other one: what its
+    // pages open goes into a tab of it, and does not open where no window of tabs is left.
+    const newWindow = windows.mayOpen(place);
     // A popup opens where the page asked, and its page as large as the page asked: its window
     // has only a toolbar around it.
-    if (disposition === 'new-window' && features !== '') {
+    if (disposition === 'new-window' && features !== '' && newWindow) {
       const areas = screen.getAllDisplays().map((display) => display.workArea);
       const bounds = popupBounds(
         features,
@@ -419,13 +422,14 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     // A popup shows only its page: what its page opens in a tab opens in a regular window.
     const activate = disposition !== 'background-tab';
     const target =
-      disposition === 'new-window'
+      disposition === 'new-window' && newWindow
         ? undefined
         : window?.popup === true
           ? tabWindowOf(window)
           : (window ?? windows.lastUsedOf(place.private));
-    if (target === undefined) windows.openWith(contents, url, place);
-    else target.adopt(contents, url, activate, opener);
+    if (target !== undefined) target.adopt(contents, url, activate, opener);
+    else if (newWindow) windows.openWith(contents, url, place);
+    else contents.close();
     // The regular window comes to the front of the popup, for the tab that opened in front.
     if (activate && window?.popup === true) target?.window.focus();
   };
