@@ -45,12 +45,15 @@ function fakeWindow(
 function browserWith(
   byFocus: FakeWindow[],
   popup: FakeWindow,
+  privateWindows = true,
 ): {
   readonly popup: BrowserWindowController;
   readonly open: ReturnType<typeof vi.fn>;
 } {
   const open = vi.fn();
-  const windows = { byFocus: [popup, ...byFocus], open };
+  const mayOpen = (place?: { readonly private?: boolean }): boolean =>
+    place?.private !== true || privateWindows;
+  const windows = { byFocus: [popup, ...byFocus], open, mayOpen };
   for (const window of [popup, ...byFocus]) window.windows = windows;
   return { popup: popup as unknown as BrowserWindowController, open };
 }
@@ -101,6 +104,16 @@ describe('openForPopup', () => {
     );
     openForPopup(popup, 'https://example.org/', true);
     expect(open).toHaveBeenCalledWith('https://example.org/', { private: true, workspace: 'w1' });
+  });
+
+  it('opens no private window once a policy turns private windows off', () => {
+    const { popup, open } = browserWith(
+      [fakeWindow({ workspace: 'w2' })],
+      fakeWindow({ popup: true, isPrivate: true }),
+      false,
+    );
+    openForPopup(popup, 'https://example.org/', true);
+    expect(open).not.toHaveBeenCalled();
   });
 });
 

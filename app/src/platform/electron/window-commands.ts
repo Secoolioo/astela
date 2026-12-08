@@ -447,10 +447,10 @@ function openPage(host: WindowHost, page: TabPage, fragment: string): void {
   if (window.popup) {
     const target = tabWindowOf(window);
     if (target === undefined) {
-      window.windows?.open(page === 'newtab' ? undefined : url, {
-        private: window.isPrivate,
-        workspace: window.tabs.workspace,
-      });
+      const place = { private: window.isPrivate, workspace: window.tabs.workspace };
+      if (window.windows?.mayOpen(place) === true) {
+        window.windows.open(page === 'newtab' ? undefined : url, place);
+      }
       return;
     }
     target.window.focus();

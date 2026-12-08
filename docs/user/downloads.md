@@ -12,4 +12,4 @@ With the first download, the toolbar shows the **Downloads** button. While downl
 - **Remove from list** takes a download off the list; its file stays.
 - **Open the downloads folder** opens the folder of downloads in the file manager of your system.
 
-Astela keeps the list for the next start; downloads that still ran when Astela quit are marked as failed.
+Astela keeps the list for the next start; downloads that still ran when Astela quit are marked as failed, and a download that finished just before stays finished.

@@ -1,12 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Session } from 'electron';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionSnapshot } from '../../domain/session/session.ts';
 import { RingBufferLogSink, SinkLogger } from '../../kernel/logging/logger.ts';
 import { ManualClock } from '../../kernel/time/clock.ts';
 import { JsonFileSessionStore } from '../../platform/node/session-store.ts';
 import { shutDown } from '../shutdown.ts';
+
+vi.mock('electron', () => ({ app: { relaunch: () => undefined } }));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -40,6 +43,7 @@ describe('shutDown', () => {
       },
       web: [],
       data: { dispose: () => undefined, settled: () => Promise.resolve() },
+      downloads: undefined,
       updates: {
         // On macOS, Squirrel takes the update only seconds after the windows closed, and a
         // window may open meanwhile, as from the Dock.
@@ -54,5 +58,39 @@ describe('shutDown', () => {
       },
     });
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(both);
+  });
+
+  it('waits for the data service only once the downloads on their way into the list were sent', async () => {
+    const order: string[] = [];
+    let sent: (() => void) | undefined;
+    const clock = new ManualClock();
+    const quit = shutDown({
+      logger: new SinkLogger(new RingBufferLogSink(), clock, { scope: 'test' }),
+      clock,
+      settings: { flush: () => Promise.resolve() },
+      sessions: {
+        schedule: () => undefined,
+        flush: () => Promise.resolve(),
+        markClean: () => Promise.resolve(),
+        dispose: () => undefined,
+      },
+      windows: { snapshot: () => ({ windows: [] }), dispose: () => undefined },
+      web: [] as Session[],
+      data: {
+        settled: () => (order.push('data settled'), Promise.resolve()),
+        dispose: () => order.push('data stopped'),
+      },
+      downloads: {
+        settled: () =>
+          new Promise<void>((done) => {
+            sent = () => (order.push('downloads sent'), done());
+          }),
+      },
+      updates: undefined,
+    } as unknown as Parameters<typeof shutDown>[0]);
+    await vi.waitFor(() => expect(order).toEqual([]));
+    sent?.();
+    await quit;
+    expect(order).toEqual(['downloads sent', 'data settled', 'data stopped']);
   });
 });

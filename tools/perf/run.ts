@@ -15,7 +15,6 @@ import {
   appendFileSync,
   cpSync,
   existsSync,
-  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -27,6 +26,7 @@ import { cpus, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { updateServiceStates } from './browser-log.ts';
+import { installRoot, packageSizes, resourcesOf, sizeOf } from './sizes.ts';
 import { idleCpuRound, mannWhitneyGreater, median } from './stats.ts';
 import { memoryMetric, sampleTree, startTree, stopTree, type TreeSample } from './system.ts';
 import { staticImports } from './start-path.ts';
@@ -80,7 +80,11 @@ const budgets = {
   // Each script that the browser runs in web pages (ADR 0057).
   pageScriptBytes: 20 * kib,
   mainStartBytes: 150 * kib,
-  unpackedExtraBytes: 25 * mib,
+  // The package without the data of the content blocker, against the Electron distribution.
+  unpackedExtraBytes: 10 * mib,
+  // The data of the content blocker, built from the current lists when the package is built;
+  // it grows and shrinks with the lists, above all with the addresses of malware (ADR 0075).
+  blockerDataBytes: 40 * mib,
 } as const;
 
 function parseOptions(args: readonly string[]): {
@@ -121,17 +125,6 @@ function percentile(values: readonly number[], p: number): number {
 const kb = (bytes: number): string => `${(bytes / kib).toFixed(1)} KB`;
 
 /** Size of a file or directory tree, without following symbolic links. */
-function sizeOf(path: string): number {
-  const stat = lstatSync(path);
-  if (!stat.isDirectory()) return stat.size;
-  return readdirSync(path).reduce((sum, name) => sum + sizeOf(join(path, name)), 0);
-}
-
-/** The `.app` bundle of a macOS executable, or the folder of any other executable. */
-function installRoot(executable: string): string {
-  return process.platform === 'darwin' ? resolve(executable, '../../..') : dirname(executable);
-}
-
 /**
  * Copies the Electron distribution and installs the bare reference as its app, with the
  * fuses of a shipped package. Only the two asar fuses stay off, because the reference is
@@ -144,9 +137,7 @@ async function prepareBare(work: string): Promise<{ executable: string; distribu
   const copy = join(work, basename(distribution));
   cpSync(distribution, copy, { recursive: true, verbatimSymlinks: true });
   const executable = join(copy, electronExecutable.slice(distribution.length));
-  const resources =
-    process.platform === 'darwin' ? join(copy, 'Contents/Resources') : join(copy, 'resources');
-  cpSync(join(root, 'app/tests/perf/bare'), join(resources, 'app'), { recursive: true });
+  cpSync(join(root, 'app/tests/perf/bare'), join(resourcesOf(copy), 'app'), { recursive: true });
   await flipFuses(process.platform === 'darwin' ? copy : executable, {
     version: FuseVersion.V1,
     resetAdHocDarwinSignature: process.platform === 'darwin',
@@ -526,15 +517,21 @@ function bundleChecks(): Check[] {
 }
 
 function sizeChecks(distribution: string): Check[] {
-  const browser = sizeOf(installRoot(options.app));
+  const { withoutBlocker: browser, blocker } = packageSizes(installRoot(options.app));
   const bare = sizeOf(distribution);
   const limit = bare + budgets.unpackedExtraBytes;
   return [
     {
-      metric: 'Unpacked size',
+      metric: 'Unpacked size without the blocker data',
       value: `${(browser / mib).toFixed(1)} MB (bare ${(bare / mib).toFixed(1)} MB)`,
       budget: `≤ ${(limit / mib).toFixed(1)} MB`,
       pass: browser <= limit,
+    },
+    {
+      metric: 'Blocker data',
+      value: `${(blocker / mib).toFixed(1)} MB`,
+      budget: `≤ ${(budgets.blockerDataBytes / mib).toFixed(1)} MB`,
+      pass: blocker <= budgets.blockerDataBytes,
     },
   ];
 }

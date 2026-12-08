@@ -62,7 +62,7 @@ On macOS, Astela reopens its windows itself, as **Open** says, so macOS does not
 ## Downloads
 
 - **Save downloads in:** from 0.1.0-beta.5, the folder where downloads are saved; by default the downloads folder of the system. **Change…** picks another one in the dialog of the system. When your organization sets or recommends the folder, the row shows that folder with the note of the organization.
-- **Ask where to save each file:** asks before each download where to save it and suggests that folder. The download starts meanwhile under the name of the file with `.part` added; a cancelled question cancels it.
+- **Ask where to save each file:** asks before each download where to save it and suggests that folder. The download starts meanwhile under the name of the file with `.part` added; a cancelled question cancels it. When your organization sets the folder, every download goes there and the question stays off.
 
 ## Page tools
 

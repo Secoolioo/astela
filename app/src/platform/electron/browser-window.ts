@@ -2905,6 +2905,16 @@ export class WindowManager implements Disposable {
   }
 
   /**
+   * Whether a window may open at a place: a private one only while people may open private
+   * windows. Once a policy turns them off, the private windows that are open stay, as in
+   * Chrome, but open no others.
+   * @param place - Where the window would open, and whether it is private.
+   */
+  mayOpen(place?: WindowPlace): boolean {
+    return place?.private !== true || (this.options.privateWindows?.() ?? true);
+  }
+
+  /**
    * Opens a window with one tab.
    * @param url - What the tab shows; a new tab page without it.
    * @param place - Where the window opens, and whether it is private.

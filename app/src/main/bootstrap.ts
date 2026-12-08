@@ -1119,6 +1119,14 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     }
   };
   applySecureDns();
+  // Chromium starts its network service again after it went away, as after a crash, with the
+  // defaults of Electron. The options go to the new service, also when it starts only once the
+  // browser notices that the old one is gone.
+  app.on('child-process-gone', (_event, details) => {
+    if (details.serviceName !== 'network.mojom.NetworkService') return;
+    applySecureDns();
+    setTimeout(applySecureDns, 1000);
+  });
   settings.onDidChange(({ keys }) => {
     if (keys.includes(SecureDnsSetting.key) || keys.includes(SecureDnsTemplatesSetting.key)) {
       applySecureDns();
@@ -1133,6 +1141,17 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     SearchUrlTemplate.key,
     SearchEnginesSetting.key,
   ]);
+  // Another background, or a reset, takes the copy of an image that is no longer needed.
+  const newTabImage = (): string | undefined => {
+    const background = settings.get(NewTabBackgroundSetting);
+    return background.kind === 'image' ? background.file : undefined;
+  };
+  settings.onDidChange(({ keys }) => {
+    if (!keys.includes(NewTabBackgroundSetting.key)) return;
+    void import('./profile-modes.ts').then(({ pruneNewTabImages }) =>
+      pruneNewTabImages(newTabFolder, newTabImage()),
+    );
+  });
   settings.onDidChange(({ keys }) => {
     if (!keys.some((key) => newTabKeys.has(key))) return;
     for (const contents of webContents.getAllWebContents()) {
@@ -1358,9 +1377,27 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     showMenuBar();
   });
   // So do the policies of private windows and the developer tools, at a refresh of the policies.
+  // A policy that no longer lets people continue past the warning of a certificate refuses the
+  // certificates accepted before at once: an open connection keeps its certificate, so it closes.
+  let certificateOverride = policies.mandatoryValue(SSLErrorOverrideAllowed) !== false;
   policies.onDidChange(() => {
     shortcuts = shortcutsNow();
     showMenuBar();
+    const override = policies.mandatoryValue(SSLErrorOverrideAllowed) !== false;
+    if (certificateOverride && !override) {
+      for (const s of webSessions) void s.closeAllConnections().catch(() => undefined);
+    }
+    certificateOverride = override;
+  });
+  // Developer tools that are open close once a policy turns them off, as in Chrome. As with
+  // their key, they close after the event that read the policies.
+  policies.onDidChange(() => {
+    if (developerTools()) return;
+    setTimeout(() => {
+      for (const contents of webContents.getAllWebContents()) {
+        if (!contents.isDestroyed() && contents.isDevToolsOpened()) contents.closeDevTools();
+      }
+    }, 0);
   });
 
   // Everything that is not needed for the first window loads after its shell, such as the
@@ -1372,9 +1409,16 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
         updates = startUpdates({ policies, clock, logger, userData, boot });
       })
       .catch((error: unknown) => logger.error('The update service failed to start', error));
-    // What an older version left in the profile for others to read becomes the user's alone.
-    void import('./profile-modes.ts').then(({ keepOlderFilesPrivate }) =>
-      keepOlderFilesPrivate(userData),
+    // What an older version left in the profile for others to read becomes the user's alone,
+    // and what earlier runs left behind goes: temporary files of writes that a crash cut short
+    // and background images of the new tab page that the setting does not name.
+    void import('./profile-modes.ts').then(
+      ({ keepOlderFilesPrivate, removeLeftTemporaryFiles, pruneNewTabImages }) =>
+        Promise.all([
+          keepOlderFilesPrivate(userData),
+          removeLeftTemporaryFiles(userData),
+          pruneNewTabImages(newTabFolder, newTabImage()),
+        ]),
     );
     // The timer asks the windows about their tabs with their commands, which load meanwhile.
     void Promise.all([import('./tab-sleep.ts'), loadActivity(), windows.laterCode()])
@@ -1421,6 +1465,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           windows,
           web: webSessions,
           data,
+          downloads,
           updates,
         }),
       )

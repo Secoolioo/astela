@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,6 +18,7 @@ import {
   waitForPage,
   type Browser,
 } from './harness.ts';
+import { selfSignedCertificate } from './tls.ts';
 
 /** The names under which the systems keep the browser's policies. */
 const brand = JSON.parse(readFileSync(new URL('../../../brand.json', import.meta.url), 'utf8')) as {
@@ -98,6 +100,40 @@ test('reads the policies again when a window gets the focus', async () => {
   }
 });
 
+test('keeps the policies of a file that can no longer be read, while the other files apply', async () => {
+  // A test may change the policies of the system only on a CI runner, which is thrown away.
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  test.skip(process.platform !== 'linux', 'Uses the policy folder of Linux');
+  const folder = `/etc/${brand.slug}/policies/managed`;
+  const other = `${folder}/e2e-unread-a.json`;
+  const unread = `${folder}/e2e-unread-b.json`;
+  asAdministrator('mkdir', ['-p', folder]);
+  asAdministrator('tee', [other], '{ "SleepingTabsEnabled": false }\n');
+  asAdministrator('tee', [unread], '{ "BookmarkBarEnabled": true }\n');
+  const browser = await launch();
+  try {
+    await expect.poll(async () => (await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+    // The file becomes a link whose target is gone; the other file still reads.
+    asAdministrator('ln', ['-sfn', `${folder}/e2e-unread-gone.json`, unread]);
+    await browser.main.evaluate(({ BaseWindow }) => {
+      BaseWindow.getAllWindows()[0]?.emit('focus');
+    });
+    await expect
+      .poll(() =>
+        logRecords(browser.profile).some(
+          (record) =>
+            record.message === 'Policy source could not be read' &&
+            record.fields?.['source'] === unread,
+        ),
+      )
+      .toBe(true);
+    expect((await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+  } finally {
+    asAdministrator('rm', ['-f', other, unread]);
+    await browser.close();
+  }
+});
+
 /** Policies that a test sets, by name, as an administrator does. */
 type PolicyValues = Readonly<Record<string, boolean | number | string>>;
 
@@ -161,6 +197,51 @@ function removePolicies(values: PolicyValues, file = sleepFile): void {
     // Nothing was set.
   }
 }
+
+const certificatesFile = `/etc/${brand.slug}/policies/managed/e2e-certificates.json`;
+
+test('refuses the certificates accepted before, once a policy no longer lets people continue', async () => {
+  // A test may change the policies of the system only on a CI runner, which is thrown away.
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  const secure = createSecureServer(selfSignedCertificate(), (_request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<!doctype html><title>Secure</title><p>Behind the warning</p>');
+  });
+  // The server keeps the connections of the browser open, as many do.
+  secure.keepAliveTimeout = 120_000;
+  await new Promise<void>((done) => secure.listen(0, '127.0.0.1', done));
+  const { port } = secure.address() as AddressInfo;
+  const url = `https://127.0.0.1:${port}/`;
+  // The bookmarks bar tells when the browser applied the policies.
+  const values = { SSLErrorOverrideAllowed: false, BookmarkBarEnabled: true };
+  const browser = await launch();
+  try {
+    const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+    await address.fill(url);
+    await address.press('Enter');
+    const problem = browser.shell.getByRole('region', { name: "Your connection isn't private" });
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await problem.getByText('Details').click();
+    await problem.getByRole('button', { name: `Continue to 127.0.0.1:${port}` }).click();
+    const page = await waitForPage(browser, (current) => current === url);
+    await expect(page.getByText('Behind the warning')).toBeVisible();
+    setPolicies(values, certificatesFile);
+    await browser.main.evaluate(({ BaseWindow }) => {
+      BaseWindow.getAllWindows()[0]?.emit('focus');
+    });
+    await expect.poll(async () => (await shellState(browser.shell)).bookmarksBar).not.toBe(null);
+    // The next page of the site does not come over the connection that is still open.
+    await address.fill(`${url}again.html`);
+    await address.press('Enter');
+    await expect(problem).toBeVisible({ timeout: 30_000 });
+    await expect(problem).toContainText('Your organization does not allow continuing');
+  } finally {
+    removePolicies(values, certificatesFile);
+    await browser.close();
+    secure.closeAllConnections();
+    await new Promise<void>((done) => secure.close(() => done()));
+  }
+});
 
 test('shows sleeping tabs as managed when a policy sets them', async () => {
   // A test may change the policies of the system only on a CI runner, which is thrown away.
@@ -277,17 +358,18 @@ test('leaves out the command that turns hiding the toolbar on or off while a pol
   }
 });
 
-test('saves an image from its menu into the folder that a policy sets, without asking', async () => {
+test('saves into the folder that a policy sets without asking, also where the setting asks', async () => {
   // A test may change the policies of the system only on a CI runner, which is thrown away.
   test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
   const server = new FixtureServer();
   await server.start();
   const folder = mkdtempSync(join(tmpdir(), 'managed-downloads-'));
   const file = `/etc/${brand.slug}/policies/managed/e2e-downloads.json`;
-  // As Chrome does, a folder that an organization sets holds also what people save as.
-  const policies = { DownloadDirectory: folder, PromptForDownloadLocation: false };
+  // As Chrome does, a folder that an organization sets holds every download, also what
+  // people save as and where the setting asks for each file.
+  const policies = { DownloadDirectory: folder };
   setPolicies(policies, file);
-  const browser = await launch();
+  const browser = await launch([], { settings: { 'downloads.ask': true } });
   try {
     await recordMenus(browser);
     await browser.main.evaluate(({ dialog }) => {
@@ -314,6 +396,14 @@ test('saves an image from its menu into the folder that a policy sets, without a
     expect(
       await browser.main.evaluate(() => (globalThis as { askedWhere?: boolean }).askedWhere),
     ).toBeUndefined();
+    // The settings show the question off, as the organization's.
+    const settings = await openSetting(browser, 'downloads.ask');
+    const ask = settings.getByRole('switch', { name: 'Ask where to save each file' });
+    await expect(ask).not.toBeChecked();
+    await expect(ask).toBeDisabled();
+    await expect(settings.locator('.row').filter({ has: ask })).toContainText(
+      'Managed by your organization',
+    );
   } finally {
     removePolicies(policies, file);
     await browser.close();
@@ -947,6 +1037,89 @@ test('leaves the keys of private windows and the developer tools to the page onc
     await server.stop();
   }
 });
+
+test('keeps an open private window from opening others and closes the developer tools once a policy turns them off', async () => {
+  test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
+  const server = new FixtureServer();
+  await server.start();
+  const policies: LeveledValues = {
+    mandatory: { PrivateModeAvailability: 1, DeveloperToolsAvailability: 2 },
+    recommended: {},
+  };
+  const created: string[] = [];
+  try {
+    const browser = await launch();
+    try {
+      await recordMenus(browser);
+      await pressNative(browser, 'N', ['primary', 'shift']);
+      const shell = await privateShell(browser);
+      const url = `${server.origin}/opener.html`;
+      const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+      await address.fill(url);
+      await address.press('Enter');
+      const page = await waitForPage(browser, (shown) => shown === url);
+      const toolsOpen = (): Promise<boolean> =>
+        browser.main.evaluate(
+          ({ webContents }, shown) =>
+            webContents
+              .getAllWebContents()
+              .some((contents) => contents.getURL() === shown && contents.isDevToolsOpened()),
+          url,
+        );
+      await browser.main.evaluate(({ webContents }, shown) => {
+        const contents = webContents.getAllWebContents().find((each) => each.getURL() === shown);
+        contents?.openDevTools({ mode: 'detach' });
+      }, url);
+      await expect.poll(toolsOpen).toBe(true);
+      // A context menu that opened before offers Inspect.
+      await page.click('#link', { button: 'right' });
+      // An administrator turns private windows and the developer tools off while the browser
+      // runs; it reads the policies again when one of its windows gets the focus.
+      setTypedPolicies(policies, created);
+      await browser.main.evaluate(({ BaseWindow }) => {
+        BaseWindow.getAllWindows()[0]?.emit('focus');
+      });
+      await expect.poll(toolsOpen).toBe(false);
+      await chooseMenuItem(browser, ['Inspect']);
+      await new Promise((done) => setTimeout(done, 500));
+      expect(await toolsOpen()).toBe(false);
+      // What the private page opens goes into tabs of its window: a popup and a link that
+      // Shift opens in a new window.
+      const windows = (): Promise<number> =>
+        browser.main.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+      expect(await windows()).toBe(2);
+      const tabs = async (): Promise<number> => (await shellState(shell)).tabs.length;
+      await page.click('#popup');
+      await expect.poll(tabs).toBe(2);
+      await shell.getByRole('tab', { name: /Fixture opener/u }).click();
+      await page.click('#link', { modifiers: ['Shift'] });
+      await expect.poll(tabs).toBe(3);
+      expect(await windows()).toBe(2);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    removeTypedPolicies(policies, created);
+    await server.stop();
+  }
+});
+
+/** The shell of the private window, once it is open. */
+async function privateShell(browser: Browser): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(async () => {
+      for (const page of browser.cdp.contexts().flatMap((context) => context.pages())) {
+        if (!page.url().startsWith('app://shell')) continue;
+        const state = await shellState(page).catch(() => undefined);
+        if (state?.private === true) found = page;
+      }
+      return found !== undefined;
+    })
+    .toBe(true);
+  if (found === undefined) throw new Error('No private window');
+  return found;
+}
 
 test('writes a warning that --safe-mode has no effect yet', async () => {
   const browser = await launch(['--safe-mode']);
