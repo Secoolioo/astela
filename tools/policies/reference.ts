@@ -410,6 +410,7 @@ export function referenceMarkdown(
       `- **Sensitive:** a sensitive policy applies only from machine-wide mandatory sources: \`HKLM\` on Windows, a profile for the whole computer on macOS, and the files in \`${root}/managed/\` on Linux.`,
       `- **Restart needed:** the policy takes effect when the browser starts again.`,
       `- **Windows:** booleans are \`REG_DWORD\` values \`1\` or \`0\`, numbers \`REG_DWORD\`, and texts \`REG_SZ\`. A list is a key named after the policy, with the entries as \`REG_SZ\` values named \`1\`, \`2\` and so on. Recommended values go below the key \`Recommended\`. The \`reg add\` lines are for a command prompt of an administrator; in a batch file, write every \`%\` twice.`,
+      `- **Linux and macOS:** booleans are \`true\` or \`false\`, in JSON as in a property list; the numbers \`1\` and \`0\` are not valid there, as in Chrome.`,
     ].join('\n'),
     [
       '| Policy | Setting | Levels | Sensitive |',

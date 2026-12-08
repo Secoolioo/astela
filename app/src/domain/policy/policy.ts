@@ -29,7 +29,10 @@ export interface RawPolicyValue {
   readonly value: unknown;
   readonly level: PolicyLevel;
   readonly scope: PolicyScope;
-  /** Where the value came from, for the diagnostics page, such as `HKLM\SOFTWARE\Policies`. */
+  /**
+   * Where the value came from, for the diagnostics page, such as `HKLM\SOFTWARE\Policies`. A
+   * value of the Windows registry has a source that starts with `HKLM\` or `HKCU\`.
+   */
   readonly source: string;
 }
 
