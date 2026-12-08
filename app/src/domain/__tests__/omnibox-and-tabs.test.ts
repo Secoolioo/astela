@@ -40,6 +40,88 @@ describe('search shortcuts', () => {
   });
 });
 
+const opened = (input: string, windows = false): string | undefined => {
+  const target = resolveOmniboxInput(input, template, {}, windows);
+  return target?.kind === 'url' ? target.url : `search:${target?.url ?? ''}`;
+};
+
+describe('resolveOmniboxInput for local files, view-source and internal names', () => {
+  it.each([
+    ['file:///home/me/a.html', 'file:///home/me/a.html'],
+    ['FILE:///home/me/my file.html', 'FILE:///home/me/my%20file.html'],
+    ['/home/me/a.html', 'file:///home/me/a.html'],
+    ['/home/me/my docs/a b.html', 'file:///home/me/my%20docs/a%20b.html'],
+    ['/home/me/a#1?.html', 'file:///home/me/a%231%3F.html'],
+    ['/home/me/100%.html', 'file:///home/me/100%25.html'],
+  ])('opens %s on POSIX systems', (input, expected) => {
+    expect(opened(input)).toBe(expected);
+  });
+
+  it.each([
+    ['C:\\Users\\me\\a.html', 'file:///C:/Users/me/a.html'],
+    ['C:/x/a.pdf', 'file:///C:/x/a.pdf'],
+    ['d:\\my files\\a.html', 'file:///d:/my%20files/a.html'],
+    ['\\\\server\\share\\a b.html', 'file://server/share/a%20b.html'],
+    ['file:///C:/x/a.pdf', 'file:///C:/x/a.pdf'],
+  ])('opens %s on Windows', (input, expected) => {
+    expect(opened(input, true)).toBe(expected);
+  });
+
+  it.each([
+    ['C:\\Users\\me\\a.html', false],
+    ['/home/me/a.html', true],
+    ['C:', true],
+    ['C:\\', true],
+    ['/', false],
+    ['/ search', false],
+    ['file:', false],
+  ])('searches for %s where it is no path (Windows: %s)', (input, windows) => {
+    expect(opened(input, windows)).toMatch(/^search:/);
+  });
+
+  it.each([
+    ['view-source:https://example.com/', 'view-source:https://example.com/'],
+    ['VIEW-SOURCE:http://a.test/x?y=1#z', 'view-source:http://a.test/x?y=1#z'],
+    ['view-source:file:///home/me/a.html', 'view-source:file:///home/me/a.html'],
+  ])('shows the source with %s', (input, expected) => {
+    expect(opened(input)).toBe(expected);
+  });
+
+  it.each([
+    'view-source:',
+    'view-source:javascript:alert(1)',
+    'view-source:data:text/html,hi',
+    'view-source:app://settings/',
+    'view-source:view-source:https://a.test/',
+  ])('does not show the source of %s', (input) => {
+    expect(opened(input)).toMatch(/^search:/);
+  });
+
+  it.each([
+    ['about:settings', 'app://settings/'],
+    ['chrome://settings', 'app://settings/'],
+    ['chrome://settings/privacy', 'app://settings/'],
+    ['about:history', 'app://history/'],
+    ['chrome://history/', 'app://history/'],
+    ['about:bookmarks', 'app://bookmarks/'],
+    ['CHROME://Bookmarks', 'app://bookmarks/'],
+    ['about:newtab', 'app://newtab/'],
+    ['chrome://newtab', 'app://newtab/'],
+    ['about:settings#tabs.position', 'app://settings/#tabs.position'],
+    ['about:', 'app://newtab/'],
+    ['chrome://', 'app://newtab/'],
+    ['about:config', 'app://newtab/'],
+    ['chrome://flags/#x', 'app://newtab/'],
+    ['about:blank', 'about:blank'],
+  ])('opens %s as %s', (input, expected) => {
+    expect(opened(input)).toBe(expected);
+  });
+
+  it('keeps the page of an internal name when the platform differs', () => {
+    expect(opened('about:settings', true)).toBe('app://settings/');
+  });
+});
+
 describe('resolveOmniboxInput', () => {
   it.each([
     ['example.com', 'https://example.com'],

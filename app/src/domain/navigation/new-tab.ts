@@ -19,6 +19,18 @@ export function mayOpenWindow(url: string): boolean {
 }
 
 /**
+ * Tells whether a page may navigate itself to an address, as by a link, a redirect or a script.
+ * `file:` and `view-source:` addresses are for the address bar; a local file may link to
+ * another local file.
+ * @param from - The address of the page.
+ * @param to - Where it navigates.
+ */
+export function mayNavigateTo(from: string, to: string): boolean {
+  if (/^view-source:/i.test(to)) return false;
+  return !/^file:/i.test(to) || /^file:/i.test(from);
+}
+
+/**
  * Tells whether Electron can place a page that a page opens: in a tab, in the foreground or the
  * background, or in a window of its own. It cannot place anything else, such as the window of
  * Document Picture-in-Picture with the disposition `other`, and would leave the page waiting.

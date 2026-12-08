@@ -7,7 +7,11 @@ import type {
   WebContents,
 } from 'electron';
 import type { Logger } from '../../kernel/logging/logger.ts';
-import { mayOpenWindow, placedDisposition } from '../../domain/navigation/new-tab.ts';
+import {
+  mayNavigateTo,
+  mayOpenWindow,
+  placedDisposition,
+} from '../../domain/navigation/new-tab.ts';
 import { originOf } from './ipc-gate.ts';
 
 /**
@@ -119,7 +123,9 @@ export interface WebContentsGuardOptions {
  *   such windows yet, and a tab in its place would break the page (ADR 0057). What a page
  *   opens may play sound only after people used it, as its opener.
  * - The browser's own views never leave their `app://` origin.
- * - Web content never navigates to `app://`.
+ * - Web content never navigates to `app://`, and only a local file may lead to another one:
+ *   links, redirects and scripts of web pages never open `file:` or `view-source:` addresses,
+ *   which only the address bar opens.
  * @param app - The Electron app.
  * @param options - Callbacks into the window layer.
  */
@@ -159,12 +165,18 @@ export function guardWebContents(app: App, options: WebContentsGuardOptions): vo
       } else if (/^(?:app|astela-resource):/i.test(url)) {
         event.preventDefault();
         options.logger.warn('Blocked navigation of web content to an internal page', { url });
+      } else if (!mayNavigateTo(contents.getURL(), url)) {
+        event.preventDefault();
+        options.logger.warn('Blocked navigation of a page to a local file or its source', { url });
       }
     };
     contents.on('will-navigate', (event) => guard(event, event.url));
     contents.on('will-redirect', (event) => guard(event, event.url));
     contents.on('will-frame-navigate', (event) => {
-      if (!options.isInternal(contents) && /^app:/i.test(event.url)) {
+      if (
+        !options.isInternal(contents) &&
+        (/^app:/i.test(event.url) || !mayNavigateTo(contents.getURL(), event.url))
+      ) {
         event.preventDefault();
       }
     });

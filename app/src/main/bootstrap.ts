@@ -660,7 +660,12 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
   const pageSources = {
     target: async (text: string): Promise<OmniboxTarget | undefined> => {
       const { resolveOmniboxInput } = await import('../domain/navigation/omnibox.ts');
-      return resolveOmniboxInput(text, await searchTemplate(), await searchShortcuts());
+      return resolveOmniboxInput(
+        text,
+        await searchTemplate(),
+        await searchShortcuts(),
+        process.platform === 'win32',
+      );
     },
     history: async (text: string, limit: number): Promise<{ title: string; url: string }[]> =>
       (await data.call('history', text, limit)).map(({ title, url }) => ({ title, url })),
@@ -1482,7 +1487,12 @@ async function resolveInput(
   searchShortcuts: () => Promise<SearchShortcuts>,
 ): Promise<string | undefined> {
   const { resolveOmniboxInput } = await import('../domain/navigation/omnibox.ts');
-  return resolveOmniboxInput(input, await searchTemplate(), await searchShortcuts())?.url;
+  return resolveOmniboxInput(
+    input,
+    await searchTemplate(),
+    await searchShortcuts(),
+    process.platform === 'win32',
+  )?.url;
 }
 
 /**

@@ -8,7 +8,12 @@ import {
   type ContextMenuParams,
   type MediaFlags,
 } from '../context-menu/context-menu.ts';
-import { mayOpenInNewTab, mayOpenWindow, placedDisposition } from '../navigation/new-tab.ts';
+import {
+  mayNavigateTo,
+  mayOpenInNewTab,
+  mayOpenWindow,
+  placedDisposition,
+} from '../navigation/new-tab.ts';
 
 const labels: ContextMenuLabels = {
   openLinkInNewTab: 'Open link in new tab',
@@ -140,6 +145,21 @@ describe('mayOpenInNewTab', () => {
     '',
   ])('never lets pages open %s', (url) => {
     expect(mayOpenInNewTab(url)).toBe(false);
+  });
+});
+
+describe('mayNavigateTo', () => {
+  it('keeps web pages from files and view-source', () => {
+    expect(mayNavigateTo('https://example.com/', 'file:///etc/passwd')).toBe(false);
+    expect(mayNavigateTo('http://a.test/', 'FILE:///C:/x.html')).toBe(false);
+    expect(mayNavigateTo('https://example.com/', 'view-source:https://example.com/')).toBe(false);
+    expect(mayNavigateTo('file:///a.html', 'view-source:file:///a.html')).toBe(false);
+  });
+
+  it('lets web pages go to web pages and files to files', () => {
+    expect(mayNavigateTo('https://example.com/', 'https://other.test/')).toBe(true);
+    expect(mayNavigateTo('file:///a.html', 'file:///b.html')).toBe(true);
+    expect(mayNavigateTo('file:///a.html', 'https://example.com/')).toBe(true);
   });
 });
 

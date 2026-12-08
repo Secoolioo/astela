@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture file link</title>
+  </head>
+  <body>
+    <!-- fixture source marker -->
+    <h1>Links to local files</h1>
+    <a id="link" href="#">Open the local file</a>
+    <button id="script" type="button">Open the local file with a script</button>
+    <script>
+      const target = decodeURIComponent(location.hash.slice(1));
+      document.getElementById('link').href = target;
+      document.getElementById('script').addEventListener('click', () => {
+        location.href = target;
+      });
+    </script>
+  </body>
+</html>

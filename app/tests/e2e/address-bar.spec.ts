@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   FixtureServer,
   focusPage,
@@ -1122,4 +1126,136 @@ test('quits as after any test when a state held back for the shell is due after 
   } finally {
     await browser.close();
   }
+});
+
+test.describe('addresses that open directly', () => {
+  let folder = '';
+  let local = '';
+  test.beforeAll(() => {
+    folder = mkdtempSync(join(tmpdir(), 'astela-local-'));
+    mkdirSync(join(folder, 'my files'));
+    local = join(folder, 'my files', 'local page.html');
+    writeFileSync(
+      local,
+      '<!doctype html><title>Local page</title><!-- local source marker --><h1>Local heading</h1>',
+    );
+  });
+  test.afterAll(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  test('opens a typed path or file address as a local file, not as a search', async () => {
+    test.skip(process.platform === 'win32', 'The path is typed in the form of this system');
+    const browser = await launch();
+    try {
+      const active = browser.shell.locator('[role="tab"][aria-selected="true"]');
+      await open(browser, local);
+      const page = await waitForPage(browser, (url) => url.startsWith('file:'));
+      expect(page.url()).toBe(pathToFileURL(local).href);
+      await expect(page.getByRole('heading', { name: 'Local heading' })).toBeVisible();
+      await expect(active).toHaveAttribute('title', 'Local page');
+      // A file address that people type opens as well.
+      await open(browser, `${server.origin}/second.html`);
+      await waitForPage(browser, (url) => url.endsWith('/second.html'));
+      await open(browser, pathToFileURL(local).href);
+      await expect(active).toHaveAttribute('title', 'Local page');
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('shows the source of a page for view-source:', async () => {
+    const browser = await launch();
+    try {
+      const active = browser.shell.locator('[role="tab"][aria-selected="true"]');
+      const tabUrl = async (): Promise<string | undefined> => {
+        const state = await shellState(browser.shell);
+        return state.tabs.find((tab) => tab.id === state.activeTabId)?.url;
+      };
+      await open(browser, `view-source:${pathToFileURL(local).href}`);
+      await expect.poll(tabUrl).toBe(`view-source:${pathToFileURL(local).href}`);
+      // The page shows the text of the file, not its heading.
+      const file = await waitForPage(browser, (url) => url.startsWith('file:'));
+      await expect(file.locator('body')).toContainText('local source marker');
+      await expect(file.getByRole('heading', { name: 'Local heading' })).toHaveCount(0);
+      await open(browser, `view-source:${server.origin}/file-link.html`);
+      await expect.poll(tabUrl).toBe(`view-source:${server.origin}/file-link.html`);
+      const web = await waitForPage(browser, (url) => url.endsWith('/file-link.html'));
+      await expect(web.locator('body')).toContainText('fixture source marker');
+      await expect(web.getByRole('heading', { name: 'Links to local files' })).toHaveCount(0);
+      await expect(active).toBeVisible();
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test.describe('names of the pages of the browser', () => {
+    for (const [typed, page] of [
+      ['chrome://settings', 'app://settings'],
+      ['about:history', 'app://history'],
+      ['chrome://bookmarks', 'app://bookmarks'],
+      ['about:newtab', 'app://newtab'],
+      ['about:unknown-page', 'app://newtab'],
+    ] as const) {
+      test(`opens ${typed} as ${page}`, async () => {
+        const browser = await launch();
+        try {
+          await open(browser, `${server.origin}/second.html`);
+          await waitForPage(browser, (url) => url.endsWith('/second.html'));
+          await open(browser, typed);
+          await waitForPage(browser, (url) => url.startsWith(page));
+          await expect
+            .poll(async () => (await shellState(browser.shell)).tabs.map((tab) => tab.url))
+            .toContainEqual(expect.stringMatching(new RegExp(`^${page}/`)));
+        } finally {
+          await browser.close();
+        }
+      });
+    }
+  });
+
+  test('does not search for these addresses', async () => {
+    const browser = await launch();
+    try {
+      await open(browser, 'chrome://settings');
+      await waitForPage(browser, (url) => url.startsWith('app://settings'));
+      const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
+      await address.fill('about:history');
+      const overlay = await overlayPage(browser);
+      const list = overlay.getByRole('listbox', { name: 'Suggestions' });
+      await expect(list.getByRole('option').first()).toContainText('app://history/');
+      await expect(list.getByRole('option', { name: /Search/ })).toHaveCount(0);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('keeps links and scripts of a web page from opening local files', async () => {
+    const browser = await launch();
+    try {
+      await open(
+        browser,
+        `${server.origin}/file-link.html#${encodeURIComponent(pathToFileURL(local).href)}`,
+      );
+      const page = await waitForPage(
+        browser,
+        (url) => url.endsWith('/file-link.html') || url.includes('/file-link.html#'),
+      );
+      const localPages = (): string[] =>
+        browser.cdp
+          .contexts()
+          .flatMap((context) => context.pages())
+          .map((p) => p.url())
+          .filter((url) => url.startsWith('file:'));
+      await page.getByRole('link', { name: 'Open the local file' }).click();
+      await page.waitForTimeout(1000);
+      expect(page.url()).toContain('/file-link.html');
+      await page.getByRole('button', { name: /with a script/ }).click();
+      await page.waitForTimeout(1000);
+      expect(page.url()).toContain('/file-link.html');
+      expect(localPages()).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  });
 });
