@@ -1058,6 +1058,18 @@ export class SettingsPage extends LitElement {
           'settings.altOpensMenuNote',
         ),
     }),
+    'passwords.offerToSave': (page) => ({
+      render: () =>
+        page.renderToggle(
+          'passwords.offerToSave',
+          'settings.passwordsOfferToSave',
+          'settings.passwordsOfferToSaveNote',
+        ),
+    }),
+    passwords: (page) => ({
+      render: () =>
+        html`<passwords-section .bridge=${page.bridge} .i18n=${page.i18n}></passwords-section>`,
+    }),
     'default-browser': (page) => ({
       render: () =>
         html`<default-browser .bridge=${page.bridge} .i18n=${page.i18n}></default-browser>`,
@@ -2795,6 +2807,10 @@ export class SettingsPage extends LitElement {
             <input type="checkbox" name="cache" checked />
             ${t('settings.clearDataCache')}
           </label>
+          <label class="check">
+            <input type="checkbox" name="passwords" />
+            ${t('settings.clearDataPasswords')}
+          </label>
           <p class="note">${t('settings.clearDataAll')}</p>
           <div class="buttons">
             <button type="button" @click=${() => dialog()?.close()}>${t('settings.cancel')}</button>
@@ -2821,6 +2837,7 @@ export class SettingsPage extends LitElement {
       history: checked('history'),
       cookies: checked('cookies'),
       cache: checked('cache'),
+      passwords: checked('passwords'),
     });
     this.dataCleared = true;
   }

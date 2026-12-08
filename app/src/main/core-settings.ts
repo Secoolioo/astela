@@ -551,6 +551,19 @@ export const AskDownloadSetting = defineSetting<boolean>({
 });
 
 /**
+ * Whether the browser offers to save the passwords that people type into forms. The policy
+ * `PasswordManagerEnabled` set to `false` turns it off and keeps people from turning it on:
+ * no new password is saved then, while the saved ones stay listed.
+ */
+export const PasswordsOfferToSaveSetting = defineSetting<boolean>({
+  key: 'passwords.offerToSave',
+  schema: v.boolean(),
+  default: true,
+  scope: 'global',
+  policy: { name: 'PasswordManagerEnabled', recommended: true },
+});
+
+/**
  * Whether tabs that were not used for a while go to sleep by themselves: their page closes and
  * loads again with its history when the tab is shown. Tabs that people put to sleep from their
  * menu sleep also while it is off. A policy can set or recommend it.
@@ -773,6 +786,7 @@ export const coreSettings = [
   StartupPagesSetting,
   DownloadFolderSetting,
   AskDownloadSetting,
+  PasswordsOfferToSaveSetting,
   TabSleepSetting,
   TabSleepAfterSetting,
   NewTabSearchSetting,

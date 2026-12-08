@@ -127,8 +127,8 @@ export function settingView(
  * @param internal - Session of the browser's own views, whose pages receive changes.
  * @param startValues - The values, as JSON, that the settings which need a restart had when
  *   the browser started.
- * @param browsingData - The data service and the session of web pages, whose data the page
- *   clears, and what forgets the back and forward history of the tabs and of the session files
+ * @param browsingData - The data service, the vault of passwords and the session of web pages,
+ *   whose data the page clears, and what forgets the back and forward history of the tabs and of the session files
  *   when the whole history goes.
  * @param shortcuts - The shortcuts of the windows, and a way to wait for a key press of a page.
  * @param newTabFolder - The folder in the profile of the background image of the new tab page.
@@ -145,6 +145,7 @@ export function connectSettingsPage(
     readonly data: Pick<DataClient, 'call'>;
     readonly web: () => readonly Session[];
     readonly forgetTabHistories: () => Promise<void>;
+    readonly passwords: { clearSince(since: number): Promise<void> };
   },
   shortcuts: {
     readonly table: () => ReadonlyMap<string, WindowCommand>;
@@ -292,7 +293,13 @@ export function connectSettingsPage(
   router.handle(ClearBrowsingData, async (request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page clears data');
     const { clearBrowsingData } = await import('./clear-data.ts');
-    await clearBrowsingData(request, browsingData.data, browsingData.web(), Date.now());
+    await clearBrowsingData(
+      request,
+      browsingData.data,
+      browsingData.web(),
+      Date.now(),
+      browsingData.passwords,
+    );
     // Entries carry no time, so only clearing all of the history clears the tabs' histories.
     if (request.history && request.range === 'all') await browsingData.forgetTabHistories();
     return null;

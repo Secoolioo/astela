@@ -149,8 +149,8 @@ export const ChooseDownloadFolder = defineRequest({
 export const clearRanges = ['hour', 'day', 'week', 'month', 'all'] as const;
 
 /**
- * Clears browsing data: the history of a time range, and all cookies and site data, and the
- * cache, of web pages in regular windows.
+ * Clears browsing data: the history and the saved passwords of a time range, and all cookies
+ * and site data, and the cache, of web pages in regular windows.
  */
 export const ClearBrowsingData = defineRequest({
   channel: 'settings.clearData',
@@ -159,6 +159,7 @@ export const ClearBrowsingData = defineRequest({
     history: v.boolean(),
     cookies: v.boolean(),
     cache: v.boolean(),
+    passwords: v.optional(v.boolean()),
   }),
   response: v.null(),
   capability: 'page:settings',

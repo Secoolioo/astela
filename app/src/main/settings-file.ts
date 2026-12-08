@@ -21,7 +21,7 @@ const fileVersion = 1;
 const largestFile = 16 * 1024 * 1024;
 
 /** The window of a page, for its dialogs. */
-function windowOf(contents: WebContents): BaseWindow | undefined {
+export function windowOf(contents: WebContents): BaseWindow | undefined {
   return BaseWindow.getAllWindows().find((window) =>
     window.contentView.children.some(
       (view) => 'webContents' in view && view.webContents === contents,

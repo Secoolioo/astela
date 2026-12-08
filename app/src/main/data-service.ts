@@ -2,7 +2,8 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ProfileDatabase } from '../platform/data/profile-db.ts';
-import { answer, type DataRequest } from '../platform/data/data-protocol.ts';
+import { answer, type DataRequest, type VaultApi } from '../platform/data/data-protocol.ts';
+import { VaultDatabase } from '../platform/data/vault-db.ts';
 import { BrowserImporter } from '../platform/import/browser-import.ts';
 
 /**
@@ -27,8 +28,23 @@ const importer = new BrowserImporter(db, {
   configHome: process.env['XDG_CONFIG_HOME'],
   temp,
 });
+// The vault opens with the first password call, so a profile that never saves a password
+// never gets a `vault.db`. It lies next to `profile.db`.
+let vaultDb: VaultDatabase | undefined;
+const vaultFile = path === ':memory:' ? ':memory:' : join(dirname(path), 'vault.db');
+const opened = (): VaultDatabase => (vaultDb ??= new VaultDatabase(vaultFile));
+const vault: VaultApi = {
+  vaultKey: () => opened().vaultKey(),
+  vaultStoreKey: (wrapped, replace) => opened().vaultStoreKey(wrapped, replace),
+  vaultRows: () => opened().vaultRows(),
+  vaultPut: (rows) => opened().vaultPut(rows),
+  vaultRemove: (ids) => opened().vaultRemove(ids),
+};
 const port = process.parentPort;
 port.on('message', ({ data }: { data: DataRequest }) => {
-  port.postMessage(answer(db, importer, data));
+  port.postMessage(answer(db, importer, data, vault));
 });
-process.on('exit', () => db.close());
+process.on('exit', () => {
+  db.close();
+  vaultDb?.close();
+});

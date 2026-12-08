@@ -77,6 +77,7 @@ describe('settingsIndex', () => {
       'languages',
       'search',
       'privacy',
+      'passwords',
       'shortcuts',
       'default-browser',
       'import',

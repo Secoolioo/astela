@@ -32,6 +32,7 @@ A policy that is not on this page is unknown to this version. The browser ignore
 | [HttpAllowlist](#httpallowlist)                                           | `privacy.httpAllowlist`          | mandatory only           | no        |
 | [HttpsOnlyMode](#httpsonlymode)                                           | `privacy.httpsFirst`             | mandatory only           | no        |
 | [ImportEnabled](#importenabled)                                           |                                  | mandatory only           | no        |
+| [PasswordManagerEnabled](#passwordmanagerenabled)                         | `passwords.offerToSave`          | mandatory or recommended | no        |
 | [PictureInPictureEnabled](#pictureinpictureenabled)                       | `pictureInPicture.enabled`       | mandatory or recommended | no        |
 | [PrivateModeAvailability](#privatemodeavailability)                       |                                  | mandatory only           | no        |
 | [PromptForDownloadLocation](#promptfordownloadlocation)                   | `downloads.ask`                  | mandatory or recommended | no        |
@@ -740,6 +741,39 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ```xml
 <key>ImportEnabled</key>
+<false/>
+```
+
+## PasswordManagerEnabled
+
+Whether the browser offers to save passwords: `false` keeps it from saving new passwords, on the settings page and when a site is signed in to, and locks the setting.
+
+- Value: boolean
+- Levels: mandatory or recommended
+- Sensitive: no
+- Restart needed: no
+- Setting: `passwords.offerToSave`
+
+Passwords that people saved before stay in the list on the settings page, where they can still be shown, copied, edited, exported and deleted; the import of passwords is off. As a recommended policy, `false` only changes the default.
+
+Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
+
+```json
+{
+  "PasswordManagerEnabled": false
+}
+```
+
+Windows:
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Astela" /v PasswordManagerEnabled /t REG_DWORD /d 0 /f
+```
+
+macOS, in a configuration profile for `io.github.secoolioo.astela`:
+
+```xml
+<key>PasswordManagerEnabled</key>
 <false/>
 ```
 

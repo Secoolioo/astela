@@ -100,4 +100,24 @@ describe('clearBrowsingData', () => {
       'cache bank',
     ]);
   });
+
+  it('clears the saved passwords of the time range only when asked to', async () => {
+    const { data, web, cleared } = fakes();
+    const now = 100_000_000;
+    const vault = {
+      clearSince: (since: number) => {
+        cleared.push(['passwords', since]);
+        return Promise.resolve();
+      },
+    };
+    const base = { history: false, cookies: false, cache: false } as const;
+    await clearBrowsingData({ ...base, range: 'day' }, data, web, now, vault);
+    expect(cleared).toEqual([]);
+    await clearBrowsingData({ ...base, range: 'day', passwords: true }, data, web, now, vault);
+    await clearBrowsingData({ ...base, range: 'all', passwords: true }, data, web, now, vault);
+    expect(cleared).toEqual([
+      ['passwords', now - 24 * 60 * 60 * 1000],
+      ['passwords', 0],
+    ]);
+  });
 });

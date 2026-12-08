@@ -16,6 +16,8 @@ export interface ClearRequest {
   readonly history: boolean;
   readonly cookies: boolean;
   readonly cache: boolean;
+  /** Whether to clear the saved passwords that were saved or changed in the time range. */
+  readonly passwords?: boolean | undefined;
 }
 
 /**
@@ -27,15 +29,18 @@ export interface ClearRequest {
  * @param web - The sessions of web pages: the shared one, and one for each workspace that keeps
  *   its cookies and sign-ins apart.
  * @param now - The current time in milliseconds since 1970.
+ * @param vault - The vault of passwords, which the time range applies to, as to the history.
  */
 export async function clearBrowsingData(
   request: ClearRequest,
   data: Pick<DataClient, 'call'>,
   web: readonly Session[],
   now: number,
+  vault?: { clearSince(since: number): Promise<void> },
 ): Promise<void> {
   const length = ranges[request.range];
   if (request.history) await data.call('clearHistorySince', length === 0 ? 0 : now - length);
+  if (request.passwords === true) await vault?.clearSince(length === 0 ? 0 : now - length);
   for (const session of web) {
     if (request.cookies) {
       await session.clearStorageData({

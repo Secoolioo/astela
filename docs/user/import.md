@@ -17,6 +17,6 @@ To import, go to [Settings](settings.md) → Import from another browser, or use
 
 The other browser stays as it is: Astela reads copies of its files. If a browser keeps its files locked while it runs, the import says that some data could not be read; close that browser and import again.
 
-Astela never imports cookies or saved passwords. Passwords will follow with the password manager.
+Astela never imports cookies. Passwords do not come with this import either, as the other browsers keep them encrypted; export them from the other browser as a CSV file and import that file under [Passwords](passwords.md#import) in the settings, which reads the files of Chrome, Edge, Brave, Vivaldi, Opera, Firefox and Safari.
 
 Organizations can turn the import off with the policy `ImportEnabled`.

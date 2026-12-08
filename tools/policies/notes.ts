@@ -137,6 +137,12 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     summary:
       '`false` turns off the import from other browsers, on the settings page and in the setup guide.',
   },
+  PasswordManagerEnabled: {
+    summary:
+      'Whether the browser offers to save passwords: `false` keeps it from saving new passwords, on the settings page and when a site is signed in to, and locks the setting.',
+    details:
+      'Passwords that people saved before stay in the list on the settings page, where they can still be shown, copied, edited, exported and deleted; the import of passwords is off. As a recommended policy, `false` only changes the default.',
+  },
   PictureInPictureEnabled: {
     summary:
       'Turns the picture in picture of the browser on or off: its button next to the address bar and its menu items.',

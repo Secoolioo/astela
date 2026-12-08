@@ -11,6 +11,7 @@ import { connectBookmarksPage } from './bookmarks-page.ts';
 import { connectBrowserImport } from './browser-import.ts';
 import { connectDefaultBrowser } from './default-browser.ts';
 import { connectHistoryPage } from './history-page.ts';
+import { connectPasswords } from './passwords-page.ts';
 import { connectSettingsPage } from './settings-page.ts';
 import { connectSetupGuide } from './setup-guide.ts';
 import { WorkspacesSetting } from './core-settings.ts';
@@ -65,6 +66,7 @@ export interface PageDependencies {
  */
 export function connectPages(dependencies: PageDependencies): void {
   const { router, data, bookmarks, windows } = dependencies;
+  const passwords = connectPasswords(router, data, dependencies.settings, windows);
   connectSettingsPage(
     router,
     dependencies.settings,
@@ -92,6 +94,7 @@ export function connectPages(dependencies: PageDependencies): void {
           ]),
         ].map((partition) => session.fromPartition(partition)),
       forgetTabHistories: dependencies.forgetTabHistories,
+      passwords,
     },
     dependencies.shortcuts,
     dependencies.newTabFolder,

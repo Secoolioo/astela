@@ -605,17 +605,15 @@ const privateFile = 0o600;
  * version gets the mode too, with the files that SQLite kept of it and the copies that its
  * migrations made.
  * @param path - The database file, which is made, empty, if it is missing.
+ * @param schemaVersion - The schema version that the build writes, which names the last copy.
  */
-function keepDatabasePrivate(path: string): void {
+export function keepDatabasePrivate(path: string, schemaVersion = profileSchemaVersion): void {
   try {
     closeSync(openSync(path, 'a', privateFile));
   } catch {
     // SQLite reports a database that it cannot open.
   }
-  const copies = Array.from(
-    { length: profileSchemaVersion },
-    (_, step) => `${path}.v${step + 1}.bak`,
-  );
+  const copies = Array.from({ length: schemaVersion }, (_, step) => `${path}.v${step + 1}.bak`);
   for (const file of [path, `${path}-wal`, `${path}-shm`, ...copies]) keepPrivate(file);
 }
 
