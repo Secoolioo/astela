@@ -568,9 +568,23 @@ export class AppShell extends LitElement {
         background: Highlight;
         forced-color-adjust: none;
       }
+      /* Forced colors leave the whole active tab alone, as forced-color-adjust is inherited: its
+         icons and the line of its group take the color of its text, and its close button under
+         the pointer turns the two colors around. */
       .tab[aria-selected='true'] {
+        --group-color: HighlightText;
         color: HighlightText;
         forced-color-adjust: none;
+      }
+      .tab[aria-selected='true'] :is(.favicon, .sound) {
+        color: HighlightText;
+      }
+      .tab[aria-selected='true'] .spinner circle {
+        stroke: HighlightText;
+      }
+      .tab[aria-selected='true'] .icon:hover:not(:disabled) {
+        background: HighlightText;
+        color: Highlight;
       }
       .tab[aria-selected='true']:focus-visible {
         outline-color: HighlightText;

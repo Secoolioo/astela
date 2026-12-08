@@ -393,13 +393,78 @@ test('shows a tab that a click chooses or closes at once, before the browser ans
   }
 });
 
+/** The colors of the active tab; a part that the tab does not show has none. */
+interface TabColors {
+  /** The color of its text, and the surface under it. */
+  readonly text: string;
+  readonly surface: string;
+  /** The color of the line of its group. */
+  readonly line: string;
+  readonly icon: string | undefined;
+  /** The color of the turning ring while its page loads. */
+  readonly ring: string | undefined;
+  readonly sound: string | undefined;
+  /** The color of the close button, and what lies under it. */
+  readonly close: string | undefined;
+  readonly underClose: string | undefined;
+}
+
+/** The colors that the active tab of the shell draws with. */
+function activeTabColors(): TabColors {
+  const root = document.querySelector('app-shell')?.shadowRoot;
+  const tab = root?.querySelector('[role="tab"][aria-selected="true"]');
+  const surface = root?.querySelector('.indicator');
+  if (tab === null || tab === undefined || surface === null || surface === undefined) {
+    throw new Error('The tab strip is missing');
+  }
+  const of = (
+    selector: string,
+    property: 'color' | 'stroke' | 'backgroundColor',
+  ): string | undefined => {
+    const part = tab.querySelector(selector);
+    return part === null ? undefined : getComputedStyle(part)[property];
+  };
+  return {
+    text: getComputedStyle(tab).color,
+    surface: getComputedStyle(surface).backgroundColor,
+    line: getComputedStyle(tab).borderBottomColor,
+    icon: of('.favicon', 'color'),
+    ring: of('.spinner circle', 'stroke'),
+    sound: of('.sound', 'color'),
+    close: of('.close', 'color'),
+    underClose: of('.close', 'backgroundColor'),
+  };
+}
+
 test('marks the active tab in forced colors, which take the colors of surfaces away', async () => {
+  const server = new FixtureServer();
+  await server.start();
   const browser = await launch();
   try {
     const shell = browser.shell;
+    const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+    // A tab whose sound is off shows its sound button pressed.
+    await address.fill(`${server.origin}/sound.html`);
+    await address.press('Enter');
+    await (await waitForPage(browser, (url) => url.endsWith('/sound.html'))).click('body');
+    const sound = shell.getByRole('tab', { name: 'Sound' });
+    await sound.getByRole('button', { name: 'Mute tab' }).click();
+    await expect(sound.getByRole('button', { name: 'Unmute tab' })).toBeVisible();
     await shell.getByRole('button', { name: 'New tab' }).click();
     await expect(shell.getByRole('tab')).toHaveCount(2);
-    await shell.emulateMedia({ forcedColors: 'active' });
+    // The new tab goes in a group, whose line runs along its edge.
+    const current = shell.getByRole('tab', { selected: true });
+    await recordMenus(browser);
+    await current.click({ button: 'right' });
+    await chooseMenuItem(browser, [
+      process.platform === 'darwin' ? 'Add to New Group' : 'Add to new group',
+    ]);
+    const overlay = await overlayPage(browser);
+    await expect(overlay.getByRole('dialog', { name: 'Tab group' })).toBeVisible();
+    await overlay.keyboard.press('Escape');
+    await expect(current).toHaveAttribute('data-group', /^g/);
+    // Without motion, the colors under the pointer show at once.
+    await shell.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
     const colors = await shell.evaluate(() => {
       const root = document.querySelector('app-shell')?.shadowRoot;
       const [other, active] = root?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [];
@@ -423,8 +488,39 @@ test('marks the active tab in forced colors, which take the colors of surfaces a
       };
     });
     expect(colors).toEqual({ text: true, surface: true });
+    // Everything in the active tab takes the colors of the selection, as forced colors leave
+    // none of it: the icon, the line of the group, the sound button and the turning ring while
+    // the page loads are in the color of the text, and the close button under the pointer turns
+    // the two colors around.
+    const grouped = await shell.evaluate(activeTabColors);
+    const close = current.getByRole('button', { name: 'Close tab' });
+    await close.hover();
+    await expect.poll(() => close.evaluate((button) => button.matches(':hover'))).toBe(true);
+    const pointed = await shell.evaluate(activeTabColors);
+    await sound.click();
+    await expect(sound).toHaveAttribute('aria-selected', 'true');
+    const muted = await shell.evaluate(activeTabColors);
+    server.hold('second.html');
+    await address.fill(`${server.origin}/second.html`);
+    await address.press('Enter');
+    await expect(current.locator('.spinner')).toBeVisible();
+    const loading = await shell.evaluate(activeTabColors);
+    expect({
+      icon: grouped.icon,
+      line: grouped.line,
+      closeUnderPointer: [pointed.close, pointed.underClose],
+      sound: muted.sound,
+      ring: loading.ring,
+    }).toEqual({
+      icon: grouped.text,
+      line: grouped.text,
+      closeUnderPointer: [pointed.surface, pointed.text],
+      sound: muted.text,
+      ring: loading.text,
+    });
   } finally {
     await browser.close();
+    await server.stop();
   }
 });
 
