@@ -238,6 +238,14 @@ export class PolicyService implements Disposable {
     return definition !== undefined && this.mandatory.has(definition.name);
   }
 
+  /**
+   * Tells whether a policy is sensitive, so that its value stays out of what people copy.
+   * @param name - Policy name.
+   */
+  isSensitive(name: string): boolean {
+    return this.definitions.get(name)?.sensitive === true;
+  }
+
   /** Every value read in the last refresh, with its state. */
   statuses(): readonly PolicyStatus[] {
     return this.statusList;

@@ -101,6 +101,7 @@ export default defineConfig({
           setup: resolve(import.meta.dirname, 'src/ui/setup/index.html'),
           history: resolve(import.meta.dirname, 'src/ui/history/index.html'),
           bookmarks: resolve(import.meta.dirname, 'src/ui/bookmarks/index.html'),
+          diagnostics: resolve(import.meta.dirname, 'src/ui/diagnostics/index.html'),
         },
         output: { comments },
       },

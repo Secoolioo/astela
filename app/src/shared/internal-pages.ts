@@ -1,5 +1,12 @@
 /** Internal pages that open in tabs, by their host below `app://`. */
-export const tabPages = ['newtab', 'settings', 'setup', 'history', 'bookmarks'] as const;
+export const tabPages = [
+  'newtab',
+  'settings',
+  'setup',
+  'history',
+  'bookmarks',
+  'diagnostics',
+] as const;
 
 /** An internal page that opens in a tab. */
 export type TabPage = (typeof tabPages)[number];
@@ -17,6 +24,7 @@ export const sharedChannels: Readonly<Record<TabPage, readonly TabPage[]>> = {
   setup: ['settings'],
   history: [],
   bookmarks: [],
+  diagnostics: [],
 };
 
 /**

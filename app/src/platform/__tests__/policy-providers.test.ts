@@ -364,7 +364,7 @@ describe('LinuxJsonPolicyProvider', () => {
     const { errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
     expect(errors.map((e) => e.message)).toEqual([
       'Invalid JSON at line 2, column 1',
-      'Invalid JSON',
+      'Invalid JSON at line 1, column 17',
       'The file could not be read',
     ]);
     expect(errors.every((e) => e.unread === true)).toBe(true);

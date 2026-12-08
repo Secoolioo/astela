@@ -10,6 +10,7 @@ import type {
   RawPolicyValue,
 } from '../../domain/policy/policy.ts';
 import type * as RegistryExport from './registry-export.ts';
+import { jsonErrorPlace } from './json-error.ts';
 import { windowsProgram } from '../node/system-programs.ts';
 
 /** The converter of macOS for property lists, by its full path. */
@@ -313,8 +314,9 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
           errors.push({ source: path, message: 'The file could not be read', unread: true });
           continue;
         }
+        const text = new TextDecoder().decode(bytes);
         try {
-          const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+          const parsed: unknown = JSON.parse(text);
           if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
             errors.push({ source: path, message: 'Expected a JSON object', unread: true });
             continue;
@@ -323,7 +325,7 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
             merged.set(name, { name, value, level, scope: 'machine', source: path });
           }
         } catch (error) {
-          errors.push({ source: path, message: invalidJson(error), unread: true });
+          errors.push({ source: path, message: invalidJson(error, text), unread: true });
         }
       }
       values.push(...merged.values());
@@ -335,10 +337,15 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
 /**
  * Says where a policy file is no valid JSON, without quoting what it holds, such as the
  * password in the address of a proxy: the message goes to the log of the policies
- * (`policy-log.ts`).
+ * (`policy-log.ts`) and to the diagnostics page.
  * @param error - What the parser threw.
+ * @param text - The text of the file.
  */
-function invalidJson(error: unknown): string {
-  const place = /\(line (\d+) column (\d+)\)/.exec(String(error));
-  return place === null ? 'Invalid JSON' : `Invalid JSON at line ${place[1]}, column ${place[2]}`;
+function invalidJson(error: unknown, text: string): string {
+  const said = /\(line (\d+) column (\d+)\)/.exec(String(error));
+  const place =
+    said === null ? jsonErrorPlace(text) : { line: Number(said[1]), column: Number(said[2]) };
+  return place === undefined
+    ? 'Invalid JSON'
+    : `Invalid JSON at line ${place.line}, column ${place.column}`;
 }

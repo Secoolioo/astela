@@ -953,6 +953,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
             await sessionStore.forgetHistories();
           },
           newTabFolder,
+          diagnostics: { updates: () => updates, installType: boot.installType, userData },
           shortcuts: {
             table: () => shortcuts,
             overrides: () => settings.get(ShortcutsSetting),

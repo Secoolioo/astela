@@ -10,6 +10,7 @@ import type { Bookmarks } from './bookmarks.ts';
 import { connectBookmarksPage } from './bookmarks-page.ts';
 import { connectBrowserImport } from './browser-import.ts';
 import { connectDefaultBrowser } from './default-browser.ts';
+import { connectDiagnosticsPage, type DiagnosticsSources } from './diagnostics-page.ts';
 import { connectHistoryPage } from './history-page.ts';
 import { connectSettingsPage } from './settings-page.ts';
 import { connectSetupGuide } from './setup-guide.ts';
@@ -46,6 +47,8 @@ export interface PageDependencies {
   readonly forgetTabHistories: () => Promise<void>;
   /** The folder in the profile of the background image of the new tab page. */
   readonly newTabFolder: string;
+  /** What the diagnostics page reads besides the policies. */
+  readonly diagnostics: Omit<DiagnosticsSources, 'policies'>;
   /** The shortcuts of the windows, and a way to wait for a key press of a page. */
   readonly shortcuts: {
     /** The shortcuts of the windows, by key press. */
@@ -59,7 +62,7 @@ export interface PageDependencies {
 
 /**
  * Connects the browser's own pages other than the new tab page: settings, setup guide,
- * history, bookmarks, the import and the default browser setting. The browser loads this
+ * history, bookmarks, diagnostics, the import and the default browser setting. The browser loads this
  * module with the first of these pages, before the page itself, so the start does not.
  * @param dependencies - What the pages need.
  */
@@ -97,6 +100,7 @@ export function connectPages(dependencies: PageDependencies): void {
     dependencies.newTabFolder,
   );
   connectHistoryPage(router, data, windows, dependencies.forgetTabHistories);
+  connectDiagnosticsPage(router, { policies: dependencies.policies, ...dependencies.diagnostics });
   connectBookmarksPage(router, data, bookmarks, windows);
   connectBrowserImport(router, data, bookmarks, windows, dependencies.importAllowed);
   connectDefaultBrowser(

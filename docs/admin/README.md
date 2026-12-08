@@ -58,7 +58,9 @@ The policies of the network can apply and still do less than they say. What they
 
 So the records of these two kinds after the last `Network policies applied` hold now.
 
-When the value of a policy of a setting is ignored, the settings page says so next to the setting, in the language of the browser, such as **Your organization's value for the policy ShowHomeButton is not valid and is ignored.** The reason is in the log. Policies without a setting, such as `PrivateModeAvailability` and the update policies, appear only in the log.
+From 0.1.0-beta.8, the diagnostics page shows the same, without a log: open `app://diagnostics` in the address bar. **Policies** lists every value that a source holds with the policy, the value, the source (a file, a registry key or a property list) and its scope, the level (mandatory or recommended) and the status: **Applied**, or **Ignored** with the reason, such as a sensitive policy from a source that may not set it. A source that cannot be read, such as a file that is not valid JSON, is listed below with its message and the line and column of the error. The values of sensitive policies (the update URL, the proxy, the search URL, DNS over HTTPS and the authentication allowlists) are never shown, so the page can be shared; read them in the source. **Reload policies** reads the sources again at once, so a fix shows without a wait. **Version** names the places where this system reads policies, **Updates** says why updates are off or what the updater does, and **Copy as text** puts a plain-text report on the clipboard for a support request, without the account name, the home folder and sensitive values. The browser sends nothing anywhere.
+
+When the value of a policy of a setting is ignored, the settings page says so next to the setting, in the language of the browser, such as **Your organization's value for the policy ShowHomeButton is not valid and is ignored.** The reason is in the log. Policies without a setting, such as `PrivateModeAvailability` and the update policies, appear in the log and on the diagnostics page.
 
 ## Updates
 
@@ -154,7 +156,7 @@ The lists of the content blocker ship with the browser and are not downloaded. S
 
 These parts of the [enterprise design](../architecture/enterprise.md) do not exist in this version:
 
-- The diagnostics page `app://diagnostics`, which will list every policy with its value, source and state. Until then, the log and the settings page show the values that do not apply.
+- On the diagnostics page `app://diagnostics`: the list of the active modules, the process metrics, the JSON export and the ZIP file with the logs.
 - ADMX and ADML templates for Group Policy and Intune, and a macOS configuration profile to start from.
 - Safe mode. `--safe-mode` has no effect and writes a warning to the log, and `SafeModeAvailability` is an unknown policy.
 - The MSI properties `INSTALLDIR` and `DESKTOP_SHORTCUT`, and MSI packages of beta releases.
