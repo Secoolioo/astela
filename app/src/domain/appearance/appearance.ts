@@ -25,40 +25,40 @@ export type TextSize = (typeof textSizes)[number];
  */
 const densitySizes: Readonly<Record<Density, Readonly<Record<string, number>>>> = {
   compact: {
-    'toolbar-height': 32,
-    'tab-height': 28,
-    'control-small': 24,
-    'control-height': 24,
-    'control-large': 28,
-    'row-height': 40,
-    ...spacing([2, 4, 8, 12, 16, 24, 32]),
-  },
-  normal: {
-    'toolbar-height': 40,
+    'toolbar-height': 36,
     'tab-height': 32,
     'control-small': 24,
     'control-height': 28,
     'control-large': 32,
-    'row-height': 48,
+    'row-height': 44,
+    ...spacing([4, 6, 8, 12, 16, 24, 32]),
+  },
+  normal: {
+    'toolbar-height': 44,
+    'tab-height': 36,
+    'control-small': 28,
+    'control-height': 32,
+    'control-large': 36,
+    'row-height': 52,
     ...spacing([4, 8, 12, 16, 24, 32, 48]),
   },
   comfortable: {
-    'toolbar-height': 48,
-    'tab-height': 40,
-    'control-small': 28,
-    'control-height': 32,
-    'control-large': 40,
-    'row-height': 56,
-    ...spacing([4, 12, 16, 20, 32, 40, 56]),
+    'toolbar-height': 52,
+    'tab-height': 44,
+    'control-small': 32,
+    'control-height': 36,
+    'control-large': 44,
+    'row-height': 60,
+    ...spacing([6, 12, 16, 20, 32, 40, 56]),
   },
 };
 
 /** The font sizes and line heights of each text size, in CSS pixels. */
 const textSizeTokens: Readonly<Record<TextSize, Readonly<Record<string, number>>>> = {
-  small: text([10, 11, 12, 13, 15, 18, 24], [16, 20, 20, 24, 32]),
-  medium: text([11, 12, 13, 14, 16, 20, 28], [16, 20, 24, 28, 36]),
-  large: text([12, 13, 14, 15, 17, 22, 30], [20, 20, 24, 28, 36]),
-  larger: text([13, 14, 16, 17, 19, 24, 32], [20, 24, 24, 32, 40]),
+  small: text([11, 12, 13, 14, 16, 20, 28], [18, 20, 24, 28, 36]),
+  medium: text([12, 13, 14, 15, 17, 22, 30], [20, 20, 24, 28, 36]),
+  large: text([13, 14, 15, 16, 18, 24, 32], [20, 24, 24, 32, 40]),
+  larger: text([14, 15, 17, 18, 20, 26, 34], [24, 24, 28, 32, 44]),
 };
 
 /** The spacing tokens for the steps of a density. */

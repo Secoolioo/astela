@@ -129,6 +129,19 @@ describe('content blocker sites', () => {
     // A domain that does not cover the host, as for IPv6 addresses, is not what is saved.
     expect(toggleSite([], '[::1]', '::1')).toEqual(['[::1]']);
     expect(toggleSite(['[::1]'], '[::1]', '::1')).toEqual([]);
-    expect(toggleSite([], 'www.example.com.', 'example.com')).toEqual(['www.example.com.']);
+    expect(toggleSite([], 'www.example.com.', 'example.com')).toEqual(['example.com']);
+  });
+
+  it('compares the sites without blocking in any case and with a final dot', async () => {
+    const { blockingFor, exceptionFor, siteOf } = await import('../blocker/blocking.ts');
+    const { toggleSite } = await import('../blocker/allowed-sites.ts');
+    // Entries of the settings file, an import or a policy, and hosts, as they may be written.
+    expect(siteOf('https://Example.com./x')).toBe('example.com');
+    expect(exceptionFor('example.com', ['Example.COM.'])).toBe('Example.COM.');
+    expect(exceptionFor('www.example.com', ['example.com.'])).toBe('example.com.');
+    expect(blockingFor('https://WWW.Example.com./x', true, ['EXAMPLE.com'])).toBe('off');
+    // An entry of dots alone names no site.
+    expect(blockingFor('https://other.example/', true, ['.'])).toBe('on');
+    expect(toggleSite(['Example.com.'], 'www.example.com', 'example.com')).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { exceptionFor } from './blocking.ts';
+import { covers, exceptionFor, siteForm } from './blocking.ts';
 
 // How the shield of a page changes the sites on which the content blocker is off. It loads
 // with the shield, not with the start of the browser.
@@ -27,6 +27,6 @@ export function toggleSite(
   domain: string = host,
 ): string[] {
   return exceptionFor(host, allowedSites) === undefined
-    ? [...allowedSites, exceptionSite(host, domain)].toSorted()
-    : allowedSites.filter((site) => !(host === site || host.endsWith(`.${site}`)));
+    ? [...allowedSites, exceptionSite(siteForm(host), domain)].toSorted()
+    : allowedSites.filter((site) => !covers(site, host));
 }

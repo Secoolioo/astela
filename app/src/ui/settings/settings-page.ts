@@ -115,7 +115,11 @@ export class SettingsPage extends LitElement {
       h2:focus {
         outline: none;
       }
+      /* A long name wraps onto a second line inside its button. */
       nav button {
+        height: auto;
+        min-height: var(--control-large);
+        padding-block: var(--space-1);
         border: none;
         background: none;
         color: var(--text-2);

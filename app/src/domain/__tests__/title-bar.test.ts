@@ -25,27 +25,27 @@ describe('title bar', () => {
     expect(titleBarArea('darwin', 'normal', { side: 'top', toolbar: 'own-row' })).toEqual({
       side: 'start',
       size: 76,
-      height: 36,
+      height: 40,
     });
     expect(titleBarArea('win32', 'compact', { side: 'top', toolbar: 'own-row' })).toEqual({
       side: 'end',
       size: 138,
-      height: 30,
+      height: 36,
     });
     // Without tabs at the top, the toolbar is the top row.
     expect(titleBarArea('linux', 'comfortable', { side: 'left', toolbar: 'own-row' })).toEqual({
       side: 'end',
       size: 138,
-      height: 48,
+      height: 52,
     });
   });
 
   it('makes the row of the tabs as high as the toolbar when the toolbar is in it, at every density', () => {
-    expect(oneRowHeights('linux')).toEqual([32, 40, 48]);
-    expect(oneRowHeights('win32')).toEqual([32, 40, 48]);
-    expect(oneRowHeights('darwin')).toEqual([32, 40, 48]);
+    expect(oneRowHeights('linux')).toEqual([36, 44, 52]);
+    expect(oneRowHeights('win32')).toEqual([36, 44, 52]);
+    expect(oneRowHeights('darwin')).toEqual([36, 44, 52]);
     // The toolbar keeps its own row with the tabs elsewhere, whatever the setting says.
-    expect(titleBarArea('win32', 'normal', { side: 'bottom', toolbar: 'tab-row' }).height).toBe(40);
+    expect(titleBarArea('win32', 'normal', { side: 'bottom', toolbar: 'tab-row' }).height).toBe(44);
   });
 
   it('puts the toolbar into the row of the tabs only with the tabs at the top', () => {
@@ -57,35 +57,35 @@ describe('title bar', () => {
   });
 
   it('centers the three buttons of a macOS window in the top row', () => {
-    // In one row with the toolbar, at 9, 13 and 17 px from the top.
+    // In one row with the toolbar, at 11, 15 and 19 px from the top.
     expect([
       buttonsAt('compact', 'tab-row'),
       buttonsAt('normal', 'tab-row'),
       buttonsAt('comfortable', 'tab-row'),
     ]).toEqual([
-      { x: 14, y: 9 },
-      { x: 14, y: 13 },
-      { x: 14, y: 17 },
+      { x: 14, y: 11 },
+      { x: 14, y: 15 },
+      { x: 14, y: 19 },
     ]);
-    expect(buttonsAt('normal', 'own-row')).toEqual({ x: 14, y: 11 });
+    expect(buttonsAt('normal', 'own-row')).toEqual({ x: 14, y: 13 });
     expect(windowButtonsAt({ side: 'start', size: 76, height: 4 })).toEqual({ x: 14, y: 0 });
   });
 
   it('starts the content area below the rows of the shell, or next to a vertical tab strip', () => {
     expect(startInsets('normal', { side: 'top', toolbar: 'own-row' })).toEqual({
-      top: 76,
+      top: 84,
       right: 0,
       bottom: 0,
       left: 0,
     });
     expect(startInsets('compact', { side: 'bottom', toolbar: 'own-row' })).toEqual({
-      top: 32,
+      top: 36,
       right: 0,
-      bottom: 30,
+      bottom: 36,
       left: 0,
     });
     expect(startInsets('comfortable', { side: 'left', toolbar: 'own-row' })).toEqual({
-      top: 48,
+      top: 52,
       right: 0,
       bottom: 0,
       left: 240,
@@ -96,10 +96,10 @@ describe('title bar', () => {
     const tops = (['compact', 'normal', 'comfortable'] as const).map(
       (density) => startInsets(density, { side: 'top', toolbar: 'tab-row' }).top,
     );
-    expect(tops).toEqual([32, 40, 48]);
+    expect(tops).toEqual([36, 44, 52]);
     // With the tabs elsewhere, the toolbar keeps its row.
     expect(startInsets('normal', { side: 'left', toolbar: 'tab-row' })).toEqual({
-      top: 40,
+      top: 44,
       right: 0,
       bottom: 0,
       left: 240,
@@ -108,9 +108,9 @@ describe('title bar', () => {
 
   it('gives a popup without a tab strip only its toolbar, which is its top row', () => {
     const popup = { side: 'none', toolbar: 'own-row' } as const;
-    expect(startInsets('normal', popup)).toEqual({ top: 40, right: 0, bottom: 0, left: 0 });
-    expect(startInsets('compact', popup)).toEqual({ top: 32, right: 0, bottom: 0, left: 0 });
-    expect(titleBarArea('linux', 'normal', popup)).toEqual({ side: 'end', size: 138, height: 40 });
+    expect(startInsets('normal', popup)).toEqual({ top: 44, right: 0, bottom: 0, left: 0 });
+    expect(startInsets('compact', popup)).toEqual({ top: 36, right: 0, bottom: 0, left: 0 });
+    expect(titleBarArea('linux', 'normal', popup)).toEqual({ side: 'end', size: 138, height: 44 });
     const colors = { window: '#f5f7f9', toolbar: '#fdfdff' };
     expect(controlsOverlay(titleBarArea('win32', 'normal', popup), colors, 'none').color).toBe(
       '#fdfdff',
@@ -133,7 +133,7 @@ describe('title bar', () => {
     ).toEqual({
       color: '#f5f7f9',
       symbolColor: '#1f2329',
-      height: 36,
+      height: 40,
     });
     // Also with the toolbar in the row of the tabs, as high as the toolbar.
     expect(
@@ -145,7 +145,7 @@ describe('title bar', () => {
     ).toEqual({
       color: '#14161a',
       symbolColor: '#e8eaed',
-      height: 40,
+      height: 44,
     });
     // Otherwise, the toolbar is the top row.
     expect(
@@ -157,7 +157,7 @@ describe('title bar', () => {
     ).toEqual({
       color: '#1f2226',
       symbolColor: '#e8eaed',
-      height: 32,
+      height: 36,
     });
     expect(
       controlsOverlay(

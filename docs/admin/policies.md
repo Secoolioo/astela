@@ -287,7 +287,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ## ContentBlockerAllowedSites
 
-The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts.
+The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts, whatever their case and with or without a final dot.
 
 - Value: list of strings (each must be a host name; at most 10000 entries)
 - Levels: mandatory or recommended
@@ -586,7 +586,7 @@ The folder where downloads are saved; empty for the downloads folder of the syst
 - Restart needed: no
 - Setting: `downloads.folder`
 
-The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`).
+The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`). As a mandatory policy, the folder holds every download, as in Chrome: the browser does not ask where to save, also where `PromptForDownloadLocation` or the setting asks.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -818,6 +818,8 @@ Whether the browser asks where to save each download.
 - Sensitive: no
 - Restart needed: no
 - Setting: `downloads.ask`
+
+A mandatory `DownloadDirectory` turns the question off, as in Chrome.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -1232,7 +1234,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ## SSLErrorOverrideAllowed
 
-`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again.
+`false` keeps people from continuing to a site whose certificate is not trusted; certificates accepted earlier in the session are refused again at once, also on connections that are still open.
 
 - Value: boolean
 - Levels: mandatory only
@@ -1500,7 +1502,7 @@ The addresses that pages and frames may not open, as filters such as `example.co
 - Restart needed: no
 - Setting: none
 
-Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
+Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. On Windows and macOS, whose file systems tell no case apart, a path of a local file matches in any case, and on macOS also in the other Unicode form of its letters. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 

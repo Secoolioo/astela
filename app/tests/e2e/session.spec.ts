@@ -682,7 +682,11 @@ test('takes the rights of others from the files that an older version left in th
   const data = join(profile, 'data');
   // An older version made its files and folders with the modes that the umask 022 gives.
   const older: Record<string, string> = {
-    'settings.json': JSON.stringify({ $schemaVersion: 1, user: {} }),
+    // The settings name the background image, which therefore stays.
+    'settings.json': JSON.stringify({
+      $schemaVersion: 1,
+      user: { 'newtab.background': { kind: 'image', file: 'background-0123456789abcdef.png' } },
+    }),
     'policy-cache.json': '[]',
     'profile.db.v1.bak': 'copy of the history before a migration',
     'logs/main.log': '',
@@ -723,6 +727,36 @@ test('takes the rights of others from the files that an older version left in th
       logs: '700',
       newtab: '700',
     });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('removes what earlier runs left in the profile: files of cut-short writes and images not in use', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'e2e-profile-'));
+  const data = join(profile, 'data');
+  const image = 'background-0123456789abcdef.png';
+  const files: Record<string, string> = {
+    'settings.json': JSON.stringify({
+      $schemaVersion: 1,
+      user: { 'newtab.background': { kind: 'image', file: image } },
+    }),
+    // Writes that a crash cut short, of the settings, the session and an image.
+    'settings.json.4242.tmp': '{',
+    'session.json.bak.17.tmp': '{',
+    [`newtab/${image}.99.tmp`]: 'ima',
+    // The image chosen before the last one, which an older version kept.
+    'newtab/background-fedcba9876543210.png': 'older image',
+    [`newtab/${image}`]: 'image',
+    // A file that is not the browser's own stays.
+    'notes.4242.tmp': 'notes',
+  };
+  mkdirSync(join(data, 'newtab'), { recursive: true });
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(data, name), content);
+  const browser = await launch([], { profile });
+  try {
+    const left = (): string[] => Object.keys(files).filter((name) => existsSync(join(data, name)));
+    await expect.poll(left).toEqual(['settings.json', `newtab/${image}`, 'notes.4242.tmp']);
   } finally {
     await browser.close();
   }

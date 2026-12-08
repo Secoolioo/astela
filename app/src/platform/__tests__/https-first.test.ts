@@ -169,6 +169,35 @@ describe('HttpsFirst', () => {
     }
   });
 
+  it('lets a page that a service worker answered load, and times every redirect', async () => {
+    const https = new HttpsFirst({ enabled: () => true, allowlist: () => [] });
+    const stop = vi.fn();
+    const contents = { session, stop, isDestroyed: () => false } as unknown as WebContents;
+    await https.beforeRequest(request(contents, 1, 'http://example.org/'));
+    vi.useFakeTimers();
+    try {
+      // The service worker of the site answers: the page shows without a response that the
+      // request pipeline sees.
+      https.committed(contents);
+      vi.advanceTimersByTime(secureAnswerTimeout);
+      expect(stop).not.toHaveBeenCalled();
+      expect(https.insecureAddressFor(contents, 'https://example.org/', true)).toBeUndefined();
+      // A redirect to another host that then gives no answer in time shows the warning.
+      await https.beforeRequest(request(contents, 2, 'http://example.org/'));
+      vi.advanceTimersByTime(secureAnswerTimeout - 1);
+      https.headersReceived(response(contents, 2, 301));
+      vi.advanceTimersByTime(secureAnswerTimeout - 1);
+      expect(stop).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(https.insecureAddressFor(contents, 'https://www.example.org/', true)).toBe(
+        'http://example.org/',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('forgets the insecure addresses of a session that ended', () => {
     const https = new HttpsFirst({ enabled: () => true, allowlist: () => [] });
     const privatePage = { session: {} as Session } as unknown as WebContents;

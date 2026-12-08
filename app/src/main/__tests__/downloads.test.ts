@@ -68,8 +68,15 @@ function asWindow(window: unknown): Parameters<DownloadList['holdsPrivateClose']
   return window as Parameters<DownloadList['holdsPrivateClose']>[0];
 }
 
-/** A list of downloads whose data service records the calls it gets. */
-async function downloadsList(windows: readonly unknown[] = []): Promise<{
+/**
+ * A list of downloads whose data service records the calls it gets.
+ * @param windows - The windows of the browser.
+ * @param answers - Answers of the data service that come later, by method.
+ */
+async function downloadsList(
+  windows: readonly unknown[] = [],
+  answers: Readonly<Record<string, () => Promise<unknown>>> = {},
+): Promise<{
   list: DownloadList;
   calls: unknown[][];
 }> {
@@ -78,7 +85,10 @@ async function downloadsList(windows: readonly unknown[] = []): Promise<{
   const data = {
     call: (method: string, ...params: unknown[]) => {
       calls.push([method, ...params]);
-      return Promise.resolve(method === 'addDownload' ? 7 : method === 'downloads' ? [] : null);
+      return (
+        answers[method]?.() ??
+        Promise.resolve(method === 'addDownload' ? 7 : method === 'downloads' ? [] : null)
+      );
     },
     dispose: () => undefined,
   } as unknown as DataClient;
@@ -121,6 +131,20 @@ describe('Downloads', () => {
     await vi.waitFor(() =>
       expect(calls).toContainEqual(['updateDownload', 7, 15, 15, 'completed']),
     );
+  });
+
+  it('sends a download that finished just before the browser quits to the list first', async () => {
+    // The data service answers the new entry of the list only after the quit began.
+    let answer: ((id: number) => void) | undefined;
+    const { list, calls } = await downloadsList([], {
+      addDownload: () => new Promise<number>((done) => (answer = done)),
+    });
+    list.track(finishedItem(), false);
+    await vi.waitFor(() => expect(calls.map(([method]) => method)).toContain('addDownload'));
+    const settled = list.settled().then(() => calls.map(([method]) => method));
+    answer?.(7);
+    expect(await settled).toContain('updateDownload');
+    expect(calls).toContainEqual(['updateDownload', 7, 15, 15, 'completed']);
   });
 
   it('asks before the last private window closes while its downloads run, once at a time', async () => {

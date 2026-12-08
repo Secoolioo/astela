@@ -354,12 +354,13 @@ export function webRequests(options: WebRequestOptions): WebRequests {
   const saveDownload = (item: DownloadItem, from: Session): void => {
     const privateWindow = options.isPrivate(from);
     const folder = expandFolder(options.downloadFolder());
-    // A file that people chose to save from a context menu asks where, as in other browsers,
-    // unless a mandatory policy sets the folder, which then holds it, as in Chrome.
+    // A file that people chose to save from a context menu asks where, as in other browsers.
+    // A folder that a mandatory policy sets holds every download, as in Chrome, also where the
+    // setting asks for each file.
     const chosen = chosenToSave(item.getURLChain()[0]);
     const ask =
-      settings.get(AskDownloadSetting) ||
-      (chosen && !settings.inspect(DownloadFolderSetting).locked);
+      !settings.inspect(DownloadFolderSetting).locked &&
+      (settings.get(AskDownloadSetting) || chosen);
     // While the browser asks where to save a download, it goes on under a name of its own.
     const working = (path: string): string => (ask ? `${path}.part` : path);
     const name = freeName(basename(item.getFilename()) || 'download', (candidate) => {
@@ -477,7 +478,10 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     if (!options.isWebSession(contents.session)) return;
     contents.on('enter-html-full-screen', () => noticeOf(contents, 'fullScreen'));
     contents.on('media-started-playing', () => played.add(contents));
-    contents.on('did-navigate', () => played.delete(contents));
+    contents.on('did-navigate', () => {
+      played.delete(contents);
+      httpsFirst.committed(contents);
+    });
   };
   for (const contents of webContents.getAllWebContents()) watchPage(contents);
   options.app.on('web-contents-created', (_event, contents) => watchPage(contents));

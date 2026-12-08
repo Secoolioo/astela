@@ -120,6 +120,32 @@ test('shows a page whose renderer crashed and loads it again', async () => {
   }
 });
 
+test('sets DNS over HTTPS again for the network service that Chromium starts again', async () => {
+  const servers = ['https://dns.example/dns-query'];
+  const browser = await launch([], {
+    settings: { 'network.secureDns': 'secure', 'network.secureDnsTemplates': servers[0] },
+  });
+  try {
+    await browser.main.evaluate(({ app }) => {
+      const calls: unknown[] = [];
+      Reflect.set(globalThis, 'resolverOptions', calls);
+      const configure = app.configureHostResolver.bind(app);
+      app.configureHostResolver = (options) => {
+        calls.push(options);
+        configure(options);
+      };
+    });
+    const service = await networkService(browser);
+    if (service === undefined) throw new Error('The network service has no process');
+    process.kill(service, 'SIGKILL');
+    await expect
+      .poll(() => browser.main.evaluate(() => Reflect.get(globalThis, 'resolverOptions')))
+      .toContainEqual({ secureDnsMode: 'secure', secureDnsServers: servers });
+  } finally {
+    await browser.close();
+  }
+});
+
 /** The process of the network service, which Chromium starts as a utility process. */
 function networkService(browser: Browser): Promise<number | undefined> {
   return browser.main.evaluate(
