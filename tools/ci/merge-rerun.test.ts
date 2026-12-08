@@ -69,7 +69,11 @@ interface Job {
   readonly annotations: readonly string[];
 }
 
-function run(jobs: readonly Job[], attempt = 1): { output: string; reran: boolean } {
+function run(
+  jobs: readonly Job[],
+  attempt = 1,
+  workflowName = 'CI',
+): { output: string; reran: boolean } {
   const folder = mkdtempSync(join(tmpdir(), 'merge-rerun-'));
   folders.push(folder);
   const bin = join(folder, 'bin');
@@ -103,6 +107,7 @@ function run(jobs: readonly Job[], attempt = 1): { output: string; reran: boolea
       REPOSITORY: 'owner/repo',
       RUN_ID: '1',
       ATTEMPT: String(attempt),
+      WORKFLOW: workflowName,
       GITHUB_OUTPUT: join(folder, 'output'),
     },
   });
@@ -236,6 +241,61 @@ describe('the rerun step of merge.yml', () => {
   it('runs the jobs of a CI run again after its first and its second attempt only', () => {
     const condition = entries(workflow).find((entry) => entry.path.join('.') === 'jobs.rerun.if');
     assert.match(condition?.value ?? '', /github\.event\.workflow_run\.run_attempt < 3 &&/);
+  });
+
+  it('runs the jobs of a release run on main again, and of no other run outside a pull request', () => {
+    const read = entries(workflow);
+    const value = (path: string) => read.find((entry) => entry.path.join('.') === path)?.value;
+    assert.equal(value('on.workflow_run.workflows'), '[CI, PR title, Release]');
+    assert.match(
+      value('jobs.rerun.if') ?? '',
+      /name == 'Release' &&\ngithub\.event\.workflow_run\.event == 'push' &&\ngithub\.event\.workflow_run\.head_branch == 'main'\)\) &&/,
+    );
+  });
+
+  it('runs the jobs of a release run again that never got a runner, past the gate of its CI', () => {
+    // Run 47887905532: three macOS jobs of the CI that the release calls got no runner.
+    const { output, reran } = run(
+      [
+        {
+          id: 14,
+          name: 'ci / ci-gate',
+          conclusion: 'failure',
+          steps: [
+            { name: 'Set up job', status: 'completed', conclusion: 'success' },
+            {
+              name: 'Require every job to succeed or be skipped',
+              status: 'completed',
+              conclusion: 'failure',
+            },
+          ],
+          annotations: ['Process completed with exit code 1.'],
+        },
+        {
+          id: 15,
+          name: 'ci / e2e (macos-15)',
+          conclusion: 'cancelled',
+          steps: [],
+          annotations: [],
+        },
+      ],
+      1,
+      'Release',
+    );
+    assert.match(output, /Never got a runner: ci \/ e2e \(macos-15\)/);
+    assert.ok(reran);
+  });
+
+  it('does not wait for the next attempt of a release run, as nothing merges after it', () => {
+    // Run 47920366910: the signed macOS build got no runner.
+    const { output, reran } = run(
+      [{ id: 16, name: 'macos (signed)', conclusion: 'cancelled', steps: [], annotations: [] }],
+      1,
+      'Release',
+    );
+    assert.match(output, /Never got a runner: macos \(signed\)/);
+    assert.doesNotMatch(output, /Attempt 2 ended/);
+    assert.ok(reran);
   });
 
   it('keeps the failure of a second attempt whose runner was lost', () => {
