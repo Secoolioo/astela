@@ -136,9 +136,12 @@ describe('the list of workspaces', () => {
 class FakeViews implements TabViewPort {
   readonly log: string[] = [];
   readonly live = new Set<string>();
-  create(id: string, _url: string, lazy?: boolean): void {
+  /** The icons that tabs were made with, by tab. */
+  readonly icons = new Map<string, string>();
+  create(id: string, _url: string, lazy?: boolean, _history?: unknown, icon?: string): void {
     this.live.add(id);
     this.log.push(lazy === true ? `create ${id} lazy` : `create ${id}`);
+    if (icon !== undefined) this.icons.set(id, icon);
   }
   show(id: string, split?: SplitPair): void {
     if (!this.live.has(id)) throw new Error(`show of ${id}, which has no view`);
@@ -490,6 +493,24 @@ describe('the tabs of the workspaces of a window', () => {
     expect(
       views.log.filter((entry) => !entry.endsWith('lazy') && entry.startsWith('create')),
     ).toEqual([`create ${tabs.active?.id ?? ''}`]);
+  });
+
+  it('restores each tab with the icon that it showed, in every workspace', () => {
+    const views = new FakeViews();
+    const tabs = new TabService(views, 'about:blank');
+    const icon = 'data:image/png;base64,iVBORw0KGgo=';
+    const window: RestoredWindow = {
+      tabs: [{ ...restored('a'), icon }, restored('b', 'w1'), { ...restored('c', 'w1'), icon }],
+      active: 0,
+      place: {},
+    };
+    restoreWorkspaceTabs(tabs, window, { order: ['default', 'w1'], splitView: true });
+    const icons = tabs.allTabs.map((each) => [nameOf(each), views.icons.get(each.id)]);
+    expect(icons).toEqual([
+      ['a', icon],
+      ['b', undefined],
+      ['c', icon],
+    ]);
   });
 
   it('restores split views only within a workspace, and a window without tabs with a new one', () => {

@@ -1257,9 +1257,9 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     if (snapshot !== undefined) sessionStore.schedule(snapshot);
   };
   // A count of blocked requests or a page that loads does not build the session again, and a
-  // new title alone, as of a page that counts down, builds and writes it only later.
-  windows.onDidChangeKept(({ titleOnly }) => {
-    if (titleOnly) sessionStore.scheduleLater(takeSession);
+  // new title or icon alone, as of a page that counts down, builds and writes it only later.
+  windows.onDidChangeKept(({ later }) => {
+    if (later) sessionStore.scheduleLater(takeSession);
     else keepSession();
   });
   windows.onDidMove(keepSession);

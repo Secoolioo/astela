@@ -86,14 +86,17 @@ class FakeViews implements TabViewPort {
   readonly log: string[] = [];
   /** The histories that tabs were made with, by tab. */
   readonly histories = new Map<string, TabHistory>();
+  /** The icons that tabs were made with, by tab. */
+  readonly icons = new Map<string, string>();
   /** The histories that the views of tabs have now, by tab. */
   readonly now = new Map<string, TabHistory>();
   historyOf(id: string): TabHistory | undefined {
     return this.now.get(id);
   }
-  create(id: string, url: string, lazy?: boolean, history?: TabHistory): void {
+  create(id: string, url: string, lazy?: boolean, history?: TabHistory, icon?: string): void {
     this.log.push(`create ${id} ${url}${lazy === true ? ' lazy' : ''}`);
     if (history !== undefined) this.histories.set(id, history);
+    if (icon !== undefined) this.icons.set(id, icon);
   }
   show(id: string): void {
     this.log.push(`show ${id}`);
@@ -366,19 +369,34 @@ describe('TabService', () => {
     expect(kept).toBe(3);
   });
 
-  it('tells a session whether only the title of a page changed, which it may write later', () => {
+  it('tells a session whether only the title or the icon of a page changed, which it may write later', () => {
     const tabs = new TabService(new FakeViews(), 'about:blank');
     const id = tabs.open('https://a.example/');
     const changes: boolean[] = [];
-    tabs.onDidChangeKept(({ titleOnly }) => changes.push(titleOnly));
+    tabs.onDidChangeKept(({ later }) => changes.push(later));
     tabs.update(id, { title: '(1) A' });
     tabs.update(id, { title: '(1) A', loading: true });
     tabs.update(id, { title: '(2) A', loading: false });
-    tabs.update(id, { url: 'https://a.example/next', title: 'Next' });
+    tabs.update(id, { favicon: '0123456789abcdef' });
+    tabs.update(id, { favicon: '0123456789abcdef', loading: true });
+    tabs.update(id, { favicon: 'fedcba9876543210', title: '(3) A' });
+    tabs.update(id, { url: 'https://a.example/next', title: 'Next', favicon: null });
     tabs.update(id, { pinned: true, title: 'Pinned' });
     tabs.open('https://b.example/');
     tabs.close(id);
-    expect(changes).toEqual([true, true, false, false, false, false]);
+    expect(changes).toEqual([true, true, true, true, false, false, false, false]);
+  });
+
+  it('opens a tab with the icon that it showed before, which its view shows', () => {
+    const views = new FakeViews();
+    const tabs = new TabService(views, 'about:blank');
+    const icon = 'data:image/png;base64,iVBORw0KGgo=';
+    const restored = tabs.open('https://a.example/', { lazy: true, activate: false, icon });
+    const plain = tabs.open('https://b.example/', { lazy: true, activate: false });
+    expect(views.icons.get(restored)).toBe(icon);
+    expect(views.icons.has(plain)).toBe(false);
+    // The tab has the icon once the view checked it and gave it its key.
+    expect(tabs.get(restored)?.favicon).toBeNull();
   });
 
   it('opens a tab with its back and forward history, also one that loads when it shows', () => {
@@ -445,7 +463,7 @@ describe('TabService', () => {
     const id = tabs.open('https://a.example/', { activate: false });
     tabs.open('https://b.example/');
     const changes: boolean[] = [];
-    tabs.onDidChangeKept(({ titleOnly }) => changes.push(titleOnly));
+    tabs.onDidChangeKept(({ later }) => changes.push(later));
     tabs.update(id, { sleeping: true, loading: false });
     tabs.update(id, { sleeping: true });
     tabs.update(id, { sleeping: false, loading: true });

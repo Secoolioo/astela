@@ -17,6 +17,9 @@ import type { WindowBounds } from '../windows/window-bounds.ts';
 /** A flag of a tab or a window, such as whether it is pinned. */
 const Flag = v.boolean();
 
+/** The index of an item in a list of a window, such as of a tab among its tabs. */
+const Index = v.pipe(v.number(), v.integer(), v.minValue(0));
+
 /** Where a window was on the screens. */
 const Bounds = v.object({
   x: v.pipe(v.number(), v.integer()),
@@ -30,7 +33,7 @@ const Bounds = v.object({
  * window, the right one being the next, and the share of the width that the left one took.
  */
 const SessionSplit = v.object({
-  start: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  start: Index,
   ratio: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
 });
 
@@ -45,12 +48,14 @@ const SessionGroup = v.object(TabGroupView.entries);
  * 1,024, whether it is pinned, and since 0.1.0-beta.7 its back and forward history: its views
  * with their entries, within the limits of the session, the group of tabs that it is in, the
  * workspace that it is in when that is not the default one, and `current` for the active tab
- * of a workspace that its window does not show.
+ * of a workspace that its window does not show. `icon` is the index of the icon of its page
+ * among the icons of its window.
  */
 export interface SessionTab {
   url: string;
   title: string;
   pinned?: boolean;
+  icon?: number;
   history?: TabHistory;
   group?: TabGroup;
   workspace?: string;
@@ -61,8 +66,9 @@ export interface SessionTab {
  * A window of a session: its tabs, workspace by workspace, the index of its active tab, which is
  * that of the workspace that it shows, where it was, whether it was maximized, whether people
  * put it in full screen (`fullScreen`, since 0.1.0-beta.7), which a page in full screen does not
- * count as, the pairs of tabs that it showed side by side (`splits`), and the workspace that it
- * shows when that is not the default one.
+ * count as, the pairs of tabs that it showed side by side (`splits`), the workspace that it
+ * shows when that is not the default one, and the icons of the pages of its tabs, each once, as
+ * `data:` addresses (`icons`).
  */
 export interface SessionWindow {
   tabs: SessionTab[];
@@ -72,6 +78,7 @@ export interface SessionWindow {
   fullScreen?: boolean;
   splits?: SessionSplit[];
   workspace?: string;
+  icons?: string[];
 }
 
 /**
@@ -92,10 +99,22 @@ const titleLimit = 1024;
 const urlLimit = 8192;
 
 /**
- * What a window of a session keeps besides its tabs and its active tab, such as where it
- * was. Every field is optional, so a session without it reads as before.
+ * How many characters of icons a session keeps in all: 1 MiB. The icons of the tabs of a
+ * window that it keeps first take the room first.
  */
-export type SessionWindowExtras = Omit<SessionWindow, 'tabs' | 'active'>;
+export const iconBudget = 1024 * 1024;
+
+/**
+ * The icon of a page as a session keeps it: a `data:` address of an image in base64, of at
+ * most 32 KiB. The browser checks the image by its bytes before a tab shows it.
+ */
+const Icon = v.pipe(v.string(), v.maxLength(32 * 1024), v.regex(/^data:image\/[\w.+-]+;base64,/i));
+
+/**
+ * What a window of a session keeps besides its tabs, its active tab and the icons of its tabs,
+ * such as where it was. Every field is optional, so a session without it reads as before.
+ */
+export type SessionWindowExtras = Omit<SessionWindow, 'tabs' | 'active' | 'icons'>;
 
 /**
  * Tells whether a session keeps a tab: web pages and the browser's own pages that open in
@@ -120,6 +139,8 @@ export interface KeptTab {
   readonly workspace?: string | undefined;
   /** Whether the tab is the active tab of a workspace that its window does not show. */
   readonly current?: boolean | undefined;
+  /** The icon of the tab's page, as a `data:` address. */
+  readonly icon?: string | undefined;
 }
 
 /**
@@ -184,22 +205,47 @@ function keptSplits(
 }
 
 /**
+ * The index of a tab's icon among the icons of its window, which takes the icon when it does
+ * not have it yet. An icon that is no `data:` address of an image of at most 32 KiB is not
+ * kept, and neither is a new one for which the icons of the session have no room left.
+ * @param icon - The icon of the tab's page.
+ * @param icons - The icons of the window so far.
+ * @param room - How many characters of icons the session may still keep.
+ */
+function keptIcon(
+  icon: string | undefined,
+  icons: string[],
+  room: { icons: number },
+): number | undefined {
+  if (icon === undefined) return undefined;
+  const index = icons.indexOf(icon);
+  if (index !== -1) return index;
+  if (icon.length > room.icons || !v.is(Icon, icon)) return undefined;
+  room.icons -= icon.length;
+  return icons.push(icon) - 1;
+}
+
+/**
  * The window of a session for some tabs: tabs that a session does not keep are dropped,
  * titles are cut to their limit, and the active tab and the split views move with the tabs
- * that stay.
+ * that stay. The window keeps each icon of the pages of its tabs once.
  * @param tabs - The window's tabs, in order; `undefined` for a tab that could not be read.
  * @param active - Index of the active tab among them, or -1.
  * @param extras - What else the window keeps, such as where it is and its split views, with
  *   the places of their tabs among `tabs`, as far as it is known.
+ * @param room - How many characters of icons the session may still keep, which the icons of
+ *   the window take from: the windows of a session share it.
  * @returns The window, or `undefined` when no tab is left.
  */
 export function sessionWindow(
   tabs: readonly (KeptTab | undefined)[],
   active: number,
   extras: SessionWindowExtras = {},
+  room = { icons: iconBudget },
 ): SessionWindow | undefined {
   const kept: SessionTab[] = [];
   const places: number[] = [];
+  const icons: string[] = [];
   let keptActive = 0;
   tabs.forEach((tab, index) => {
     places.push(-1);
@@ -207,10 +253,12 @@ export function sessionWindow(
     places[index] = kept.length;
     if (index === active) keptActive = kept.length;
     const history = keptHistory(tab);
+    const icon = keptIcon(tab.icon, icons, room);
     kept.push({
       url: tab.url,
       title: tab.title.slice(0, titleLimit),
       ...(tab.pinned === true ? { pinned: true } : {}),
+      ...(icon === undefined ? {} : { icon }),
       ...(history === undefined ? {} : { history }),
       ...(tab.group ? { group: tab.group } : {}),
       ...ownWorkspace(tab.workspace),
@@ -229,6 +277,7 @@ export function sessionWindow(
     ...(extras.fullScreen === undefined ? {} : { fullScreen: extras.fullScreen }),
     ...(splits.length === 0 ? {} : { splits }),
     ...ownWorkspace(extras.workspace),
+    ...(icons.length === 0 ? {} : { icons }),
   };
 }
 
@@ -300,12 +349,14 @@ const StoredWindow = v.object({
   fullScreen: v.optional(v.unknown()),
   splits: v.optional(v.unknown()),
   workspace: v.optional(v.unknown()),
+  icons: v.optional(v.unknown()),
 });
 /** A tab as the session file holds it; its optional fields are read on their own. */
 const StoredTab = v.object({
   url: v.string(),
   title: v.string(),
   pinned: v.optional(v.unknown()),
+  icon: v.optional(v.unknown()),
   history: v.optional(v.unknown()),
   group: v.optional(v.unknown()),
   workspace: v.optional(v.unknown()),
@@ -315,15 +366,17 @@ const StoredTab = v.object({
 /**
  * Reads a stored tab.
  * @param stored - What the session file holds for the tab.
+ * @param icons - What the session file holds for the icons of the tab's window.
  * @returns The tab, or `undefined` when its address or title cannot be read.
  */
-function storedTab(stored: unknown): KeptTab | undefined {
+function storedTab(stored: unknown, icons: readonly unknown[]): KeptTab | undefined {
   const tab = v.safeParse(StoredTab, stored);
   if (!tab.success) return undefined;
   const { url, title, pinned } = tab.output;
   const history =
     tab.output.history === undefined ? undefined : parseTabHistory(tab.output.history, url);
   const group = optionalField(SessionGroup, tab.output.group);
+  const icon = optionalField(Index, tab.output.icon);
   return {
     url,
     title,
@@ -332,14 +385,16 @@ function storedTab(stored: unknown): KeptTab | undefined {
     group,
     workspace: optionalField(WorkspaceId, tab.output.workspace),
     current: optionalField(Flag, tab.output.current),
+    icon: icon === undefined ? undefined : optionalField(Icon, icons[icon]),
   };
 }
 
 /**
  * Reads a stored session. A tab or window that cannot be read is dropped on its own, and so
  * is an optional field of a tab or window, so one damaged entry never costs the rest of the
- * session. Tabs that a session does not keep and windows without tabs are dropped, and the
- * active tab of each window stays within its tabs.
+ * session; an icon that cannot be read costs only the tabs that show it. Tabs that a session
+ * does not keep and windows without tabs are dropped, the active tab of each window stays
+ * within its tabs, and the icons stay within the budget of a session.
  * @param data - What the session file contained.
  * @returns The session, or `undefined` when nothing is left to restore.
  */
@@ -348,6 +403,7 @@ export function parseSession(data: unknown): SessionSnapshot | undefined {
   if (!session.success) {
     return undefined;
   }
+  const room = { icons: iconBudget };
   const windows = session.output.windows.flatMap((stored): SessionWindow[] => {
     const window = v.safeParse(StoredWindow, stored);
     if (!window.success) return [];
@@ -360,13 +416,19 @@ export function parseSession(data: unknown): SessionSnapshot | undefined {
       (pair) => optionalField(SessionSplit, pair) ?? [],
     );
     const workspace = optionalField(WorkspaceId, window.output.workspace);
-    const kept = sessionWindow(window.output.tabs.map(storedTab), window.output.active, {
-      ...(bounds === undefined ? {} : { bounds }),
-      ...(maximized === undefined ? {} : { maximized }),
-      ...(fullScreen === undefined ? {} : { fullScreen }),
-      ...(splits === undefined ? {} : { splits }),
-      ...(workspace === undefined ? {} : { workspace }),
-    });
+    const icons = optionalField(v.array(v.unknown()), window.output.icons) ?? [];
+    const kept = sessionWindow(
+      window.output.tabs.map((tab) => storedTab(tab, icons)),
+      window.output.active,
+      {
+        ...(bounds === undefined ? {} : { bounds }),
+        ...(maximized === undefined ? {} : { maximized }),
+        ...(fullScreen === undefined ? {} : { fullScreen }),
+        ...(splits === undefined ? {} : { splits }),
+        ...(workspace === undefined ? {} : { workspace }),
+      },
+      room,
+    );
     return kept === undefined ? [] : [kept];
   });
   return windows.length === 0 ? undefined : { version: 1, windows };
@@ -389,6 +451,11 @@ export interface RestoredTab {
   readonly workspace?: string | undefined;
   /** Whether the tab was the active tab of a workspace that its window did not show. */
   readonly current?: boolean | undefined;
+  /**
+   * The icon of the tab's page, as a `data:` address, which the tab shows until its page gives
+   * its own.
+   */
+  readonly icon?: string | undefined;
 }
 
 /**
@@ -427,8 +494,8 @@ export interface RestoredWindow {
  */
 export function restoredWindows(session: SessionSnapshot): RestoredWindow[] {
   return session.windows.map(
-    ({ tabs, active, bounds, maximized, fullScreen, splits, workspace }) => ({
-      tabs: tabs.map(({ url, title, pinned, history, group, workspace: space, current }) => ({
+    ({ tabs, active, bounds, maximized, fullScreen, splits, workspace, icons }) => ({
+      tabs: tabs.map(({ url, title, pinned, history, group, workspace: space, current, icon }) => ({
         url,
         title,
         pinned: pinned === true,
@@ -436,6 +503,7 @@ export function restoredWindows(session: SessionSnapshot): RestoredWindow[] {
         group,
         workspace: space,
         current,
+        icon: icon === undefined ? undefined : icons?.[icon],
       })),
       active,
       workspace,

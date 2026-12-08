@@ -85,9 +85,10 @@ export interface TabViewPort {
   /**
    * Creates the view of a tab and loads the URL. A lazy tab gets its view only when it is
    * shown, so restored tabs cost nothing until they are used. A tab with a history comes back
-   * with its back and forward lists; the entry that the history shows has the URL.
+   * with its back and forward lists; the entry that the history shows has the URL. A tab with
+   * an icon, a `data:` address, shows it until its page gives its own.
    */
-  create(id: TabId, url: string, lazy?: boolean, history?: TabHistory): void;
+  create(id: TabId, url: string, lazy?: boolean, history?: TabHistory, icon?: string): void;
   /**
    * Shows the view of a tab and, with a split view, the view of the other tab of the pair
    * beside it, and hides what showed before. It is called again when the split view of the
@@ -142,6 +143,11 @@ export interface OpenTabOptions {
    * tab; the entry that it shows has the tab's URL.
    */
   readonly history?: TabHistory | undefined;
+  /**
+   * The icon of the tab's page that the tab comes back with, such as that of a restored tab, as
+   * a `data:` address; the tab shows it until its page gives its own.
+   */
+  readonly icon?: string | undefined;
 }
 
 /** Token for the {@link TabService} of a window. */
@@ -171,21 +177,24 @@ const tabFields = [
  * Fields of a tab that a session keeps, or that change what it keeps: the history of a tab that
  * sleeps comes from another place than that of a tab that is awake.
  */
-const keptFields = ['url', 'title', 'pinned', 'sleeping'] as const;
+const keptFields = ['url', 'title', 'favicon', 'pinned', 'sleeping'] as const;
+
+/** Fields of a tab whose changes a session may write later. */
+const laterFields: ReadonlySet<(typeof keptFields)[number]> = new Set(['title', 'favicon']);
 
 /** A change that a session keeps. */
 export interface KeptChange {
   /**
-   * Whether only titles of pages changed, which a session may write later: some pages change
-   * their title all the time, such as a timer.
+   * Whether only titles or icons of pages changed, which a session may write later: some
+   * pages change them all the time, such as a timer.
    */
-  readonly titleOnly: boolean;
+  readonly later: boolean;
 }
 
 /** A change of tabs, windows or pages that the session cannot wait long for. */
-export const keptChange: KeptChange = { titleOnly: false };
-/** A change of titles of pages alone. */
-const titleChange: KeptChange = { titleOnly: true };
+export const keptChange: KeptChange = { later: false };
+/** A change of titles or icons of pages alone. */
+const laterChange: KeptChange = { later: true };
 
 /**
  * Owns the tabs of one window and tells its views what changed. A {@link TabStrip} keeps the
@@ -212,7 +221,7 @@ export class TabService implements Disposable {
   private readonly keptEmitter = new Emitter<KeptChange>();
   /**
    * Fires after a change that a session keeps: tabs that open, close, move, are pinned, sleep
-   * or wake, the active tab, and the address and the title of a page.
+   * or wake, the active tab, and the address, the title and the icon of a page.
    */
   readonly onDidChangeKept: Event<KeptChange> = this.keptEmitter.event;
 
@@ -396,7 +405,7 @@ export class TabService implements Disposable {
     const activate = options.activate ?? true;
     if (options.after !== undefined) this.require(options.after);
     this.strip.insert(tab, { ...options, activate });
-    this.views.create(id, url, lazy, options.history);
+    this.views.create(id, url, lazy, options.history, options.icon);
     if (activate) {
       this.activate(id);
     } else {
@@ -589,8 +598,8 @@ export class TabService implements Disposable {
       this.changed(
         kept.length === 0
           ? undefined
-          : kept.every((field) => field === 'title')
-            ? titleChange
+          : kept.every((field) => laterFields.has(field))
+            ? laterChange
             : keptChange,
       );
     }

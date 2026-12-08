@@ -82,8 +82,10 @@ interface SessionFile {
     readonly tabs: readonly {
       readonly url: string;
       readonly title: string;
+      readonly icon?: number;
       readonly history?: { readonly views: readonly { readonly entries: readonly unknown[] }[] };
     }[];
+    readonly icons?: readonly string[];
   }[];
 }
 
@@ -162,6 +164,68 @@ test('restores the tabs of the last session and loads only the active one', asyn
     await expect.poll(loaded).toBe(2);
   } finally {
     await second.close();
+  }
+});
+
+test('shows the icon of its page in a restored tab that sleeps, from the session, before the page loads', async () => {
+  const page = `${server.origin}/icon.html`;
+  const second = `${server.origin}/second.html`;
+  const image = readFileSync(join(import.meta.dirname, 'fixtures', 'image.png'));
+  const icon = `data:image/png;base64,${image.toString('base64')}`;
+  const first = await launch();
+  const { profile } = first;
+  try {
+    await go(first, page);
+    const tab = first.shell.getByRole('tab', { name: 'Page with an icon' });
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icon);
+    await pressNative(first, 'T', ['primary']);
+    await expect(first.shell.getByRole('tab')).toHaveCount(2);
+    await go(first, second);
+    await waitForPage(first, (url) => url === second);
+  } finally {
+    await first.close({ keepProfile: true });
+  }
+
+  const asked = server.requests.length;
+  const again = await launch([], { profile });
+  try {
+    const tab = again.shell.getByRole('tab', { name: 'Page with an icon' });
+    await expect(tab).toHaveAttribute('data-sleeping', '');
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icon);
+    // The icon comes from the session: the page and its icon are not loaded.
+    await expect.poll(() => loadedPages(again)).toEqual([second]);
+    const paths = server.requests.slice(asked).map((request) => request.path);
+    expect(paths).not.toContain('/icon.html');
+    expect(paths).not.toContain('/image.png');
+  } finally {
+    await again.close({ keepProfile: true });
+  }
+  // The session keeps the icon of the tab that still sleeps for the next start: once for the
+  // window, and the place of the icon for the tab.
+  try {
+    expect(sessionFile(profile)?.windows[0]?.icons).toEqual([icon]);
+    expect(sessionFile(profile)?.windows[0]?.tabs.map((one) => [one.url, one.icon])).toEqual([
+      [page, 0],
+      [second, undefined],
+    ]);
+  } catch (error) {
+    removeAfterExit(profile);
+    throw error;
+  }
+
+  const third = await launch([], { profile });
+  try {
+    const tab = third.shell.getByRole('tab', { name: 'Page with an icon' });
+    await expect(tab).toHaveAttribute('data-sleeping', '');
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icon);
+    // The tab keeps the icon when it wakes and its page loads.
+    await tab.click();
+    await expect.poll(() => loadedPages(third)).toEqual([page, second]);
+    await expect(tab).not.toHaveAttribute('data-sleeping');
+    await expect.poll(() => hasLoaded(third, page)).toBe(true);
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icon);
+  } finally {
+    await third.close();
   }
 });
 

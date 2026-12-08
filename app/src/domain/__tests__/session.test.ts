@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fitSession } from '../session/fit-session.ts';
 import {
+  iconBudget,
   keepsUrl,
   parseSession,
   restoredWindows,
@@ -872,6 +873,169 @@ describe('workspaces in the session', () => {
         { ...tab('https://c.example/'), workspace: 'w1', current: true },
       ],
       active: 0,
+    });
+  });
+});
+
+/** An icon of this many characters, which differs from the others by its number. */
+const icon = (number: number, size: number): string => {
+  const start = `data:image/png;base64,${String(number).padStart(4, '0')}`;
+  return start + 'A'.repeat(size - start.length);
+};
+
+describe('icons in the session', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const svg = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
+
+  it('keeps the icon of the page of each tab once in its window, and drops one that it cannot keep', () => {
+    const window = sessionWindow(
+      [
+        { ...tab('https://a.example/'), icon: png },
+        { ...tab('https://a.example/two'), icon: png },
+        { ...tab('app://setup/'), icon: svg },
+        { ...tab('https://b.example/'), icon: svg, pinned: true },
+        { ...tab('https://c.example/'), icon: icon(1, 32 * 1024 + 1) },
+        { ...tab('https://d.example/'), icon: 'data:text/html;base64,PGgxPg==' },
+        { ...tab('https://e.example/'), icon: 'https://e.example/favicon.ico' },
+        { ...tab('https://f.example/'), icon: 'data:image/svg+xml,<svg onload="go()">' },
+        tab('https://g.example/'),
+      ],
+      0,
+    );
+    const written: unknown = JSON.parse(JSON.stringify({ version: 1, windows: [window] }));
+    expect(written).toEqual({
+      version: 1,
+      windows: [
+        {
+          tabs: [
+            { ...tab('https://a.example/'), icon: 0 },
+            { ...tab('https://a.example/two'), icon: 0 },
+            { ...tab('https://b.example/'), pinned: true, icon: 1 },
+            tab('https://c.example/'),
+            tab('https://d.example/'),
+            tab('https://e.example/'),
+            tab('https://f.example/'),
+            tab('https://g.example/'),
+          ],
+          active: 0,
+          icons: [png, svg],
+        },
+      ],
+    });
+    const session: SessionSnapshot = parseSession(written) ?? { version: 1, windows: [] };
+    expect(session).toEqual(written);
+    // Each tab opens again with the icon of its page.
+    expect(restoredWindows(session)[0]?.tabs.map((one) => one.icon)).toEqual([
+      png,
+      png,
+      svg,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    // The tabs keep their icons when the history is cleared or the page states do not fit.
+    expect(withoutTabHistories(session)).toEqual(written);
+    expect(fitSession(session, 0)).toEqual(written);
+    // 0.1.0-beta.6 reads every tab without its icon.
+    expect(parseBeta6Session(written)).toEqual({
+      version: 1,
+      windows: [
+        {
+          tabs: [
+            tab('https://a.example/'),
+            tab('https://a.example/two'),
+            { ...tab('https://b.example/'), pinned: true },
+            ...['c', 'd', 'e', 'f', 'g'].map((name) => tab(`https://${name}.example/`)),
+          ],
+          active: 0,
+        },
+      ],
+    });
+  });
+
+  it('keeps at most 1 MiB of icons in a session, those of the windows that it builds first first', () => {
+    const size = 30_000;
+    const fit = Math.floor(iconBudget / size);
+    const room = { icons: iconBudget };
+    // Each icon of the first window is there twice, which costs no room.
+    const first = sessionWindow(
+      Array.from({ length: 20 }, (_, i) => [
+        { ...tab(`https://a${String(i)}.example/`), icon: icon(i, size) },
+        { ...tab(`https://b${String(i)}.example/`), icon: icon(i, size) },
+      ]).flat(),
+      0,
+      {},
+      room,
+    );
+    const second = sessionWindow(
+      Array.from({ length: 20 }, (_, i) => ({
+        ...tab(`https://c${String(i)}.example/`),
+        icon: icon(100 + i, size),
+      })),
+      0,
+      {},
+      room,
+    );
+    expect(first?.icons).toHaveLength(20);
+    expect(first?.tabs.every((one) => one.icon !== undefined)).toBe(true);
+    expect(second?.icons).toHaveLength(fit - 20);
+    expect(second?.tabs.filter((one) => one.icon !== undefined)).toHaveLength(fit - 20);
+    // A session file with more icons keeps no more of them either.
+    const session = parseSession({
+      version: 1,
+      windows: [
+        first,
+        {
+          tabs: Array.from({ length: 20 }, (_, i) => ({
+            ...tab(`https://c${String(i)}.example/`),
+            icon: i,
+          })),
+          active: 0,
+          icons: Array.from({ length: 20 }, (_, i) => icon(100 + i, size)),
+        },
+      ],
+    });
+    expect(session?.windows[0]?.icons).toHaveLength(20);
+    expect(session?.windows[1]?.icons).toHaveLength(fit - 20);
+  });
+
+  it('reads each icon on its own, and drops only the icons of the tabs that cannot be read', () => {
+    const session = parseSession({
+      version: 1,
+      windows: [
+        {
+          tabs: [
+            { ...tab('https://a.example/'), icon: 0 },
+            { ...tab('https://b.example/'), icon: 1 },
+            { ...tab('https://c.example/'), icon: 7 },
+            { ...tab('https://d.example/'), icon: '0' },
+            { ...tab('https://e.example/'), icon: 2 },
+            { ...tab('https://f.example/'), icon: 0.5 },
+            { ...tab('https://g.example/'), icon: -1 },
+            { ...tab('https://h.example/'), icon: 3 },
+          ],
+          active: 0,
+          icons: [png, 42, 'data:text/html;base64,PGgxPg==', svg],
+        },
+        { tabs: [{ ...tab('https://i.example/'), icon: 0 }], active: 0, icons: 'none' },
+      ],
+    });
+    expect(session).toEqual({
+      version: 1,
+      windows: [
+        {
+          tabs: [
+            { ...tab('https://a.example/'), icon: 0 },
+            ...['b', 'c', 'd', 'e', 'f', 'g'].map((name) => tab(`https://${name}.example/`)),
+            { ...tab('https://h.example/'), icon: 1 },
+          ],
+          active: 0,
+          icons: [png, svg],
+        },
+        { tabs: [tab('https://i.example/')], active: 0 },
+      ],
     });
   });
 });

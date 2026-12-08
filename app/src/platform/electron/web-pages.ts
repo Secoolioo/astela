@@ -376,7 +376,7 @@ async function loadFavicon(
   entry.iconLoad = loading;
   const { session } = view.webContents;
   const page = view.webContents.getURL();
-  const { favicons } = await import('./favicons.ts');
+  const favicons = await host.icons();
   const loaded = favicons.load(session, url, page, loading.signal);
   // The load before gives way only now, so that a page that names the same icon again
   // does not start its load anew.

@@ -26,6 +26,7 @@ import {
 } from '../../shared/ipc/shell-contracts.ts';
 import type { Logger } from '../../kernel/logging/logger.ts';
 import type { CertificateRefusal } from './certificates.ts';
+import type { FaviconStore, IconSession } from './favicons.ts';
 import { sharedChannels, tabPageOf, type TabPage } from '../../shared/internal-pages.ts';
 import {
   keptChange,
@@ -44,6 +45,7 @@ import type { SleepCandidate } from '../../domain/tabs/tab-sleep.ts';
 import { ViewHistory, type TabHistory, type ViewSnapshot } from '../../domain/tabs/view-history.ts';
 import { currentEntry, memoryLimits, trimHistory } from '../../domain/tabs/tab-history.ts';
 import {
+  iconBudget,
   sessionWindow,
   type RestoredWindow,
   type SessionSnapshot,
@@ -347,6 +349,8 @@ export interface WindowHost {
   readonly usedAt: Map<TabId, number>;
   /** Forgets the icon of a tab's page, and stops loading it. */
   dropFavicon(id: TabId): void;
+  /** The icons of the pages, whose code loads with the first of them. */
+  icons(): Promise<FaviconStore>;
   /** Lays the shell and the pages out, the two sides of a split view beside each other. */
   layout(): void;
   /** Sends the shell its state at once, instead of with the next frame. */
@@ -635,6 +639,15 @@ function laterCodeOf(options: BrowserWindowOptions): {
   return code;
 }
 
+/** The icons of the pages, once their code has loaded, which the session reads at once. */
+let loadedIcons: FaviconStore | undefined;
+
+/** The icons of the pages, whose code loads with the first of them. */
+async function pageIcons(): Promise<FaviconStore> {
+  loadedIcons ??= (await import('./favicons.ts')).favicons;
+  return loadedIcons;
+}
+
 /** The commands that tools outside the window carry out on a web page. */
 export type PageCommand =
   'page.print' | 'page.save' | 'page.savePdf' | 'page.source' | 'devtools.toggle';
@@ -824,8 +837,18 @@ export class BrowserWindowController implements Disposable, TabViewPort {
   private host: WindowHost | undefined;
   /** Tabs without a view, with what they show once they wake. */
   private readonly dormant = new Map<TabId, DormantTab>();
-  /** The sessions of the views of the window, which keep the icons of their pages. */
-  private readonly viewSessions = new Set<Electron.Session>();
+  /**
+   * The icons that the tabs of the window showed before they opened, as the session kept them:
+   * icons of their own, which load nothing.
+   */
+  private readonly earlierIcons: IconSession = {
+    fetch: () => Promise.reject(new Error('The icons of a session load nothing')),
+  };
+  /**
+   * Where the icons of the window's pages are: among those that its tabs showed before they
+   * opened, and in the sessions of its views.
+   */
+  private readonly iconSessions = new Set<IconSession>([this.earlierIcons]);
   /** When each tab was last used: opened, shown, left or quiet again, by the wall clock. */
   private readonly usedAt = new Map<TabId, number>();
   /**
@@ -1331,9 +1354,10 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     )?.[0];
   }
 
-  create(id: TabId, url: string, lazy = false, history?: TabHistory): void {
+  create(id: TabId, url: string, lazy = false, history?: TabHistory, icon?: string): void {
     const adopted = this.adopting;
     this.adopting = undefined;
+    if (icon !== undefined) void this.showEarlierIcon(id, url, icon);
     // A tab that opens in the background counts as used when it opens.
     this.usedAt.set(id, this.now());
     // A history comes back within the limits of memory, and only when it shows the address.
@@ -2281,7 +2305,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
       Object.assign(this.viewOptions(page, id), adopted && { webContents: adopted }),
     );
     const contents = view.webContents;
-    this.viewSessions.add(contents.session);
+    this.iconSessions.add(contents.session);
     if (page === undefined) this.madeZoom.set(contents, this.options.defaultZoom?.() ?? 1);
     let registration: Disposable | undefined;
     if (page !== undefined) {
@@ -2489,19 +2513,47 @@ export class BrowserWindowController implements Disposable, TabViewPort {
   }
 
   /**
-   * The icon of a page of the window by its key, as a `data:` address. The icons of each
-   * session are apart, so the window looks among those of the sessions that its views used,
-   * which keep the icons of the tabs that sleep too. It opens no other session, such as that of
-   * a workspace whose tabs did not load yet.
+   * The icon of a page of the window by its key, as a `data:` address, as
+   * {@link BrowserWindowController.iconOf} gives it once the icons of the pages have loaded.
    * @param key - The key of the icon in the state of a tab.
    */
   async favicon(key: string): Promise<string | undefined> {
-    const { favicons } = await import('./favicons.ts');
-    for (const iconSession of this.viewSessions) {
-      const icon = favicons.get(iconSession, key);
+    await pageIcons();
+    return this.iconOf(key);
+  }
+
+  /**
+   * The icon of a page of the window by its key, as a `data:` address, once the icons of the
+   * pages have loaded, such as for the session. The icons of each session are apart, so the
+   * window looks among those that its tabs showed before they opened and those of the sessions
+   * that its views used, which keep the icons of the tabs that sleep too. It opens no other
+   * session, such as that of a workspace whose tabs did not load yet.
+   * @param key - The key of the icon in the state of a tab, or `null` for none.
+   */
+  iconOf(key: string | null): string | undefined {
+    if (key === null) return undefined;
+    for (const icons of this.iconSessions) {
+      const icon = loadedIcons?.get(icons, key);
       if (icon !== undefined) return icon;
     }
     return undefined;
+  }
+
+  /**
+   * Shows the icon that a tab showed before it opened, such as before a restart, until its page
+   * gives its own: it is checked by its bytes as an icon that a page gives in its address, and
+   * kept among the window's icons of earlier tabs, apart from those of the sessions of its views.
+   * @param id - The tab.
+   * @param url - The address of the page that the icon belongs to.
+   * @param icon - The icon, as a `data:` address.
+   */
+  private async showEarlierIcon(id: TabId, url: string, icon: string): Promise<void> {
+    const key = await (await pageIcons()).load(this.earlierIcons, icon, url);
+    const tab = this.tabs.get(id);
+    // The tab may show another page by now, or its page may have given its own icon.
+    if (key !== undefined && tab?.url === url && tab.favicon === null) {
+      this.tabs.update(id, { favicon: key });
+    }
   }
 
   /** Reports the state of a tab's view, unless the view was replaced meanwhile. */
@@ -2733,6 +2785,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
       webContentsOf: (id) => this.webContentsOf(id),
       usedAt: this.usedAt,
       dropFavicon: (id) => this.dropFavicon(id),
+      icons: pageIcons,
       layout: () => this.layout(),
       publish: () => this.publishNow(),
       shown: this.shown,
@@ -2946,6 +2999,7 @@ export class WindowManager implements Disposable {
           title: tab.title,
           pinned: tab.pinned === true,
           history: tab.history,
+          icon: tab.icon,
         }),
       );
       regroup?.(
@@ -2966,19 +3020,20 @@ export class WindowManager implements Disposable {
 
   /**
    * The tabs of every open window, as a session keeps them, with their back and forward
-   * history, and the windows in the order in which they were used, the window used last at the
-   * end.
+   * history and the icons of their pages, and the windows in the order in which they were used,
+   * the window used last at the end. The icons of the window used last take the room of the
+   * session first.
    * @param options - `fresh` reads the history of every open tab anew, with the page states
    *   of now, such as when the browser quits; without it, a tab gives the history that it gave
    *   since its page last changed.
    */
   snapshot(options: { readonly fresh?: boolean } = {}): SessionSnapshot {
     const fresh = options.fresh === true;
+    const room = { icons: iconBudget };
     return {
       version: 1,
       // Popups and private windows are not kept; the window that opened a popup is.
       windows: this.keptByFocus()
-        .toReversed()
         .flatMap((controller) => {
           // The tabs of each workspace come strip by strip, and each workspace that does not
           // show marks its active tab.
@@ -2986,7 +3041,7 @@ export class WindowManager implements Disposable {
           const index = (id: TabId): number => tabs.findIndex((tab) => tab.id === id);
           const window = sessionWindow(
             strips.flatMap((strip) =>
-              strip.all.map(({ id, url, title, pinned, group }) => ({
+              strip.all.map(({ id, url, title, pinned, group, favicon }) => ({
                 url,
                 title,
                 pinned,
@@ -2994,6 +3049,7 @@ export class WindowManager implements Disposable {
                 history: controller.historyOf(id, fresh),
                 workspace: strip.workspace,
                 current: strip.workspace !== workspace && strip.active?.id === id,
+                icon: controller.iconOf(favicon),
               })),
             ),
             active === undefined ? -1 : tabs.indexOf(active),
@@ -3005,9 +3061,11 @@ export class WindowManager implements Disposable {
                 .map((pair) => ({ start: index(pair.start), ratio: pair.ratio })),
               workspace,
             },
+            room,
           );
           return window === undefined ? [] : [window];
-        }),
+        })
+        .toReversed(),
     };
   }
 

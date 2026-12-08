@@ -39,7 +39,7 @@ Pin a tab from its menu to keep it at the start of the tab strip, where it shows
 
 ## Tabs at the next start
 
-From 0.1.0-beta.7, each tab comes back with its back and forward history when Astela starts again with the last session, also after a crash or an update: **Back** and **Forward** go where they went before, also to the new tab page and the browser's own pages, such as the history. The active tab of each window loads at once, at its scroll position and with what you typed into its fields; the other tabs sleep and load when you open them. Astela keeps up to 24 pages back and 24 forward for each tab. See [On startup](settings.md#on-startup) for when the last session comes back.
+From 0.1.0-beta.7, each tab comes back with its back and forward history when Astela starts again with the last session, also after a crash or an update: **Back** and **Forward** go where they went before, also to the new tab page and the browser's own pages, such as the history. The active tab of each window loads at once, at its scroll position and with what you typed into its fields; the other tabs sleep and load when you open them. From 0.1.0-beta.8, the tabs that sleep show the icon that their page showed before, without loading anything: Astela keeps icons of up to 24 KB with the session, up to 1 MB of them in all, those of the window that you used last first. A tab whose icon it did not keep shows a globe until its page loads. Astela keeps up to 24 pages back and 24 forward for each tab. See [On startup](settings.md#on-startup) for when the last session comes back.
 
 ## Sleeping tabs
 

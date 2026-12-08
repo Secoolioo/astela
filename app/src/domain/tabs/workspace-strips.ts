@@ -483,6 +483,7 @@ export function restoreWorkspaceTabs(
         title: tab.title,
         pinned: tab.pinned === true,
         history: tab.history,
+        icon: tab.icon,
       });
       ids[index] = id;
       if (target === shown ? index === active : tab.current === true && !currents.has(target)) {
