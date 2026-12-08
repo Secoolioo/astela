@@ -1,13 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  chooseMenuItem,
-  FixtureServer,
-  launch,
-  menuCount,
-  recordMenus,
-  waitForPage,
-  type Browser,
-} from './harness.ts';
+import { FixtureServer, launch, waitForPage, type Browser } from './harness.ts';
 
 // Playwright's trace reads the title of each page as it loads, by a script that it runs with a
 // user gesture. That gives the page the user activation of a click, which these tests check that
@@ -138,50 +130,4 @@ test('lets pages play sound only after a click on them, also pages that they ope
   await expect(browser.shell.getByRole('tab')).toHaveCount(3);
   await expect.poll(async () => (await autoplayReport(same))?.play).toBe('resolved');
   await expect.poll(async () => (await autoplayReport(same))?.context).toBe('running');
-});
-
-test('plays a video or a sound file that a tab shows by itself, once the tab shows, as Chrome does', async () => {
-  const clip = `${server.origin}/clip.webm`;
-  const playing =
-    "!document.querySelector('video').paused && document.querySelector('video').currentTime > 0";
-  await navigate(clip);
-  await expect.poll(() => inAutoplayPage(clip, playing)).toBe(true);
-  const audible = (): Promise<boolean> =>
-    browser.main.evaluate(
-      ({ webContents }, address) =>
-        webContents
-          .getAllWebContents()
-          .find((page) => page.getURL() === address)
-          ?.isCurrentlyAudible() ?? false,
-      clip,
-    );
-  await expect.poll(audible).toBe(true);
-
-  // A file that opens in a tab in the background, such as from the menu of a link, waits until
-  // its tab shows, as in Chrome.
-  const url = `${server.origin}/autoplay.html`;
-  const background = `${clip.replace('127.0.0.1', 'localhost')}?background`;
-  await navigate(url);
-  const page = await waitForPage(browser, (address) => address === url);
-  await page.evaluate((href) => {
-    const link = document.createElement('a');
-    link.id = 'clip';
-    link.href = href;
-    link.textContent = 'Clip';
-    document.body.append(link);
-  }, background);
-  await recordMenus(browser);
-  const menus = await menuCount(browser);
-  await page.click('#clip', { button: 'right' });
-  await expect.poll(() => menuCount(browser)).toBe(menus + 1);
-  await chooseMenuItem(browser, [
-    process.platform === 'darwin' ? 'Open Link in New Tab' : 'Open link in new tab',
-  ]);
-  await expect(browser.shell.getByRole('tab')).toHaveCount(2);
-  const ready = "document.querySelector('video')?.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA";
-  await expect.poll(() => inAutoplayPage(background, ready)).toBe(true);
-  await new Promise((done) => setTimeout(done, 500));
-  expect(await inAutoplayPage(background, "document.querySelector('video').paused")).toBe(true);
-  await browser.shell.getByRole('tab').nth(1).click();
-  await expect.poll(() => inAutoplayPage(background, playing)).toBe(true);
 });

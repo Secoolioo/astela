@@ -461,8 +461,6 @@ export interface WebPages {
   applyDefaultZoom(host: WindowHost, factor: number): void;
   /** Takes note of a key that reaches a web page, which may type text into it. */
   typed(host: WindowHost, contents: WebContents, input: Input): void;
-  /** Tells that the window shows a page now, which starts a video or sound file that waits. */
-  shown(contents: WebContents): void;
   /** Looks for text in a tab's page, or for its next or previous match. */
   find(host: WindowHost, id: TabId, query: string, forward: boolean, next: boolean): void;
   /** Continues to a page whose certificate was refused, once the certificate is accepted. */
@@ -1417,10 +1415,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     const contents = entry.view.webContents;
     if (entry.page === undefined && !contents.isDestroyed()) {
       this.tabs.update(id, { zoom: entry.cover?.zoom ?? contents.getZoomFactor() });
-      if (before !== id) {
-        this.options.onPageEvent?.(this, id, contents, 'shown');
-        this.webPages().loaded?.shown(contents);
-      }
+      if (before !== id) this.options.onPageEvent?.(this, id, contents, 'shown');
     }
     this.layout();
     // A page that took the focus keeps it; a change of the pages alone moves no focus, such as
