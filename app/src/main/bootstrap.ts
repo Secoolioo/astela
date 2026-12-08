@@ -466,6 +466,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           framePreload: layout.framePreload,
           readerPageOf: (contents) => reader?.pageOf(contents),
           urlPolicy: networkRules,
+          urlBlocked: (url) => networkRules?.blocks(url) === true,
           logger,
         })),
       (error: unknown) => {
@@ -533,7 +534,12 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
       networkRules?.protect(s);
       protocolHandler.refuse(s);
       serveResources(s, (name) => web?.blocker.resource(name));
-      hardenSession(s, permissionsOf(s));
+      hardenSession(s, permissionsOf(s), (contents, url) => {
+        void loadWeb().then(
+          (loaded) => loaded.openExternalLink(contents, url),
+          () => undefined,
+        );
+      });
       // A page that downloads stays awake; a download that the list started again has none.
       // Downloads come from requests of web pages, after their code loaded.
       s.on('will-download', (_event, item, contents: Electron.WebContents | null) => {
@@ -976,6 +982,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
       else web.openWindow(contents, opener, request);
     },
     blocksPopup: (url, opener) => web?.blocksPopup(url, opener) === true,
+    externalLink: (url, opener) => web?.openExternalLink(opener, url) === true,
     logger,
   });
   registerShellHandlers(router, windows, searchTemplate, searchShortcuts);

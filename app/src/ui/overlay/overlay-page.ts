@@ -79,6 +79,16 @@ interface Permission {
   readonly pane?: Pane;
 }
 
+/** A link of a site that wants to open another program. */
+interface ExternalLink {
+  readonly kind: 'externalLink';
+  readonly id: number;
+  readonly site: string;
+  readonly link: 'mail' | 'phone' | 'message' | 'calendar' | 'other';
+  readonly address: string;
+  readonly pane?: Pane;
+}
+
 /** A site that waits for a security key, or for the choice of one of the key's accounts. */
 interface SecurityKey {
   readonly kind: 'securityKey';
@@ -151,6 +161,7 @@ type Content =
   | Popups
   | Login
   | Permission
+  | ExternalLink
   | SecurityKey
   | ProtectedMedia
   | Notice
@@ -174,6 +185,15 @@ const wants = {
   clipboard: 'overlay.permission.clipboard',
 } as const satisfies Record<Permission['permissions'][number], string>;
 
+/** What the question of a link says about the program that it opens, for each kind. */
+const programs = {
+  mail: 'overlay.externalLink.mail',
+  phone: 'overlay.externalLink.phone',
+  message: 'overlay.externalLink.message',
+  calendar: 'overlay.externalLink.calendar',
+  other: 'overlay.externalLink.other',
+} as const satisfies Record<ExternalLink['link'], string>;
+
 // The browser process checks every message against its contract before it sends it.
 /** How long, in milliseconds, a question shows before its buttons take clicks. */
 const armDelay = 500;
@@ -187,6 +207,7 @@ const isContent = (value: unknown): value is Content =>
     'popups',
     'login',
     'permission',
+    'externalLink',
     'securityKey',
     'protectedMedia',
     'notice',
@@ -402,6 +423,9 @@ export class OverlayPage extends LitElement {
       .note {
         margin: var(--space-2) 0 0;
         color: var(--text-2);
+      }
+      .address {
+        overflow-wrap: anywhere;
       }
       .problem {
         color: var(--danger);
@@ -757,6 +781,9 @@ export class OverlayPage extends LitElement {
     if (next.kind === 'permission') {
       this.arm((now) => now?.kind === 'permission' && now.id === next.id);
     }
+    if (next.kind === 'externalLink') {
+      this.arm((now) => now?.kind === 'externalLink' && now.id === next.id);
+    }
     if (next.kind === 'login' && previous?.kind !== 'login') {
       // A sign-in that opens anew counts as another one, so the moment of an earlier one does
       // not arm it.
@@ -942,6 +969,7 @@ export class OverlayPage extends LitElement {
   private renderContent(content: Content, leaving: boolean): TemplateResult {
     if (content.kind === 'login') return this.renderLogin(content);
     if (content.kind === 'permission') return this.renderPermission(content);
+    if (content.kind === 'externalLink') return this.renderExternalLink(content);
     if (content.kind === 'securityKey') return this.renderSecurityKey(content);
     if (content.kind === 'protectedMedia') return this.renderProtectedMedia(content);
     if (content.kind === 'notice') return this.renderNotice(content);
@@ -1121,6 +1149,41 @@ export class OverlayPage extends LitElement {
             @click=${() => this.answer(question.id, true)}
           >
             ${this.t('overlay.allow')}
+          </button>
+        </div>
+      </section>`;
+  }
+
+  /**
+   * The question of a link that wants to open another program: Cancel answers it at any time,
+   * Open only once it has shown for a moment, so that a key held down or a second click of a
+   * double click cannot confirm it.
+   */
+  private renderExternalLink(question: ExternalLink): TemplateResult {
+    return html`<div class="backdrop" @click=${this.close}></div>
+      <section
+        class="dialog popover"
+        role="dialog"
+        tabindex="-1"
+        aria-labelledby="external-link-title"
+        data-surface
+        data-center=${centerOf(question.pane)}
+      >
+        <h2 id="external-link-title">
+          ${this.t(programs[question.link], { site: question.site })}
+        </h2>
+        <p class="note address">${question.address}</p>
+        <div class="buttons" ?data-arming=${!this.armed}>
+          <button type="button" @click=${() => this.answerLink(question.id, false)}>
+            ${this.t('overlay.cancel')}
+          </button>
+          <button
+            type="button"
+            class="primary"
+            ?disabled=${!this.armed}
+            @click=${() => this.answerLink(question.id, true)}
+          >
+            ${this.t('overlay.externalLinkOpen')}
           </button>
         </div>
       </section>`;
@@ -1477,6 +1540,10 @@ export class OverlayPage extends LitElement {
 
   private answer(id: number, allow: boolean): void {
     void this.bridge?.invoke('overlay.answerPermission', { id, allow });
+  }
+
+  private answerLink(id: number, open: boolean): void {
+    void this.bridge?.invoke('overlay.answerExternalLink', { id, open });
   }
 
   private chooseAccount(id: number, index: number): void {

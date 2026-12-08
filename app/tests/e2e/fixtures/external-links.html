@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture external links</title>
+  </head>
+  <body>
+    <a id="mail" href="mailto:team@example.com?subject=Hello">Write to the team</a>
+    <a id="mail-blank" href="mailto:blank@example.com" target="_blank">Write in a new tab</a>
+    <a id="phone" href="tel:+4930123456">Call</a>
+    <a id="script" href="javascript:void(0)">Script link</a>
+    <button id="open-mail" onclick="window.open('mailto:window@example.com')">
+      Open from script
+    </button>
+    <iframe
+      title="Embedded"
+      srcdoc='<a href="mailto:frame@example.com">Write from the frame</a>'
+    ></iframe>
+  </body>
+</html>

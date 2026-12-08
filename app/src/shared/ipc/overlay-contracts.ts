@@ -81,6 +81,20 @@ const PermissionPrompt = v.strictObject({
 });
 
 /**
+ * A site whose link wants to open another program, such as an email program: the question's
+ * number, the top-level site's host with the port if it has one, the kind of program, and the
+ * address of the link.
+ */
+const ExternalLinkPrompt = v.strictObject({
+  kind: v.literal('externalLink'),
+  id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  site: v.pipe(v.string(), v.maxLength(300)),
+  link: v.picklist(['mail', 'phone', 'message', 'calendar', 'other']),
+  address: v.pipe(v.string(), v.maxLength(300)),
+  pane: v.optional(OverlayAnchor),
+});
+
+/**
  * A site that waits for a security key or a passkey: the number of the request, the site, and
  * the accounts to choose from when the key holds several for the site, each with its name and
  * the name that it shows.
@@ -520,6 +534,7 @@ export const OverlayContent = v.nullable(
     PopupsPopover,
     LoginPrompt,
     PermissionPrompt,
+    ExternalLinkPrompt,
     SecurityKeyPrompt,
     ProtectedMediaPopover,
     PageNotice,
@@ -774,6 +789,20 @@ export const AnswerPermission = defineRequest({
   request: v.strictObject({
     id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
     allow: v.boolean(),
+  }),
+  response: v.null(),
+  capability: 'overlay',
+});
+
+/**
+ * Answers the question of a link that wants to open another program: `open` opens it, which
+ * the browser process lets people do only once the question has shown for a moment.
+ */
+export const AnswerExternalLink = defineRequest({
+  channel: 'overlay.answerExternalLink',
+  request: v.strictObject({
+    id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    open: v.boolean(),
   }),
   response: v.null(),
   capability: 'overlay',

@@ -32,6 +32,7 @@ import { HttpsFirst } from '../platform/electron/https-first.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import type { OverlayOptions } from '../platform/electron/overlay.ts';
 import { RequestPipeline, type RequestInterceptor } from '../platform/electron/request-pipeline.ts';
+import { externalLinkKind } from '../domain/permissions/external-links.ts';
 import { pageActivations } from '../platform/electron/page-activation.ts';
 import { tabWindowOf } from '../platform/electron/popup-windows.ts';
 import type { PermissionHandler } from '../platform/electron/session-security.ts';
@@ -59,6 +60,7 @@ import {
 } from './core-settings.ts';
 import type { Downloads } from './downloads.ts';
 import type { PageNoticeKind, PageNotices } from './page-notices.ts';
+import type { ExternalLinkPrompts } from './external-link-prompt.ts';
 import type { PermissionPrompts } from './permission-prompt.ts';
 import { sitePermissions } from './site-permissions.ts';
 
@@ -117,6 +119,8 @@ export interface WebRequestOptions {
    * the pipeline asks before its other steps; without it, nothing is blocked by policy.
    */
   readonly urlPolicy?: RequestInterceptor | undefined;
+  /** Whether the policies block an address, such as a link to another program. */
+  readonly urlBlocked?: ((url: string) => boolean) | undefined;
   readonly logger: Logger;
 }
 
@@ -178,6 +182,16 @@ export interface WebRequests {
    * the input that a person gave the page up, so that one click opens one window.
    */
   blocksPopup(url: string, opener: WebContents): boolean;
+  /**
+   * Takes a link of a page to another program, such as `mailto:`, which Chromium hands to the
+   * system: after an input of a person to the page, and unless the policies block its scheme,
+   * the page's window asks whether to open it.
+   * @param opener - The page.
+   * @param url - The address of the link.
+   * @returns Whether the address is one that a question may offer; the page opens no window
+   *   for it.
+   */
+  openExternalLink(opener: WebContents, url: string): boolean;
   /**
    * The permissions of the pages of a session, as their kind of window decides them: a private
    * session is known only once it was made, so each question looks again.
@@ -436,6 +450,27 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     }
     return !activated && popups.block(url, opener);
   };
+  // Links to other programs ask in the window of the page, and only after an input of a person.
+  let linkPrompts: Promise<ExternalLinkPrompts> | undefined;
+  const openExternalLink = (opener: WebContents, url: string): boolean => {
+    if (externalLinkKind(url) === undefined) return false;
+    const window = windows.forTab(opener);
+    if (
+      window !== undefined &&
+      pageActivations.consume(opener) &&
+      options.urlBlocked?.(url) !== true
+    ) {
+      linkPrompts ??= Promise.all([import('./external-link-prompt.ts'), windows.laterCode()]).then(
+        ([{ externalLinkPrompts }]) =>
+          externalLinkPrompts(options.overlay, options.router, options.logger),
+      );
+      linkPrompts.then(
+        (loaded) => loaded.ask(window, opener, url),
+        (error: unknown) => options.logger.error('The questions for links did not load', error),
+      );
+    }
+    return true;
+  };
   // Web pages ask before they use the camera, the microphone, the location and the like; the
   // question loads with the first one.
   let prompts: Promise<PermissionPrompts> | undefined;
@@ -591,6 +626,7 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     saveDownload,
     openWindow,
     blocksPopup,
+    openExternalLink,
     permissions,
     permissionStore,
     protect,

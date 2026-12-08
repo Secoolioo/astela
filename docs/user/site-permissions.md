@@ -11,6 +11,10 @@ Some sites want more than to show a page: the camera and the microphone for a ca
 
 Full screen, locking the mouse pointer, for example for a game, and copying to the clipboard need no question, as in other browsers. From 0.1.0-beta.7, a notice names the site for a moment when it takes the whole screen or the pointer, with the way back: Escape.
 
+## Links to other programs
+
+A link such as an email address (`mailto:`), a phone number (`tel:`), a text message (`sms:`) or a calendar (`webcal:`) opens another program on your computer. Astela asks first, in the same small window: **example.com wants to open an email program**, with the address of the link, **Cancel** and **Open**. **Open** takes clicks a moment after the question shows. Astela does not keep your answer, so every such link asks again, and a site that tries to open a program without a click on its page asks nothing and opens nothing. Links to a new tab or window ask the same way and leave no empty tab behind. If the organization blocks the scheme with the policy `URLBlocklist`, nothing opens and nothing asks. Links that would run code or open files on your computer, such as `javascript:` and `file:`, never open.
+
 ## Sharing the screen
 
 When a site wants to see your screen, for example to share it in a call, Astela shows your screens and windows with a small picture of each. The site sees only the screen or the window that you choose and **Share**; **Cancel** shares nothing. Astela asks every time. On macOS 15 and later, the picker of macOS asks instead, and under Wayland on Linux, the picker of the system asks first, once for screens and windows together.

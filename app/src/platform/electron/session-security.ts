@@ -53,12 +53,25 @@ export interface PermissionHandler {
  * switched off on Windows and Linux, because it would download dictionaries from a
  * third-party server. Electron grants everything by default, so this runs on every session,
  * in the task that made it.
+ * A page's link to another program, such as `mailto:`, reaches the browser as the permission
+ * `openExternal`, which is always refused to Chromium; the link goes to `openExternal`, which
+ * asks the person.
  * @param session - Any session.
  * @param permissions - Decides about the permissions of web pages.
+ * @param openExternal - Takes the link of a page to another program.
  */
-export function hardenSession(session: Session, permissions?: PermissionHandler): void {
+export function hardenSession(
+  session: Session,
+  permissions?: PermissionHandler,
+  openExternal?: (contents: WebContents, url: string) => void,
+): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (permissions === undefined) {
+      callback(false);
+      return;
+    }
+    if (permission === 'openExternal' && 'externalURL' in details) {
+      if (details.externalURL !== undefined) openExternal?.(contents, details.externalURL);
       callback(false);
       return;
     }
@@ -105,6 +118,11 @@ export interface WebContentsGuardOptions {
     opener: WebContents,
     request: { readonly url: string; readonly disposition: string; readonly features: string },
   ) => void;
+  /**
+   * Takes a link to another program that a page opens in a window, such as `target=_blank`
+   * with `mailto:`, and tells whether it is one; the window does not open.
+   */
+  readonly externalLink?: (url: string, opener: WebContents) => boolean;
   /** Tells whether a popup that a page opens is blocked, such as by the content blocker. */
   readonly blocksPopup?: (url: string, opener: WebContents) => boolean;
   readonly logger: Logger;
@@ -127,6 +145,9 @@ export function guardWebContents(app: App, options: WebContentsGuardOptions): vo
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.setWindowOpenHandler(({ url, disposition, features }) => {
+      if (!options.isInternal(contents) && options.externalLink?.(url, contents) === true) {
+        return { action: 'deny' };
+      }
       if (
         options.isInternal(contents) ||
         !placedDisposition(disposition) ||
