@@ -11,6 +11,7 @@ import {
   type SiteDecisions,
   type SitePermissions,
 } from '../permissions/site-permissions.ts';
+import type { PopupState } from '../permissions/popup-policy.ts';
 
 /** What site information knows about the connection of a page. */
 export interface ConnectionState {
@@ -79,16 +80,34 @@ const decidedPermissions: readonly DecidedPermission[] = [...sitePermissions, 'p
 export interface PermissionRow {
   readonly name: DecidedPermission;
   readonly allowed: boolean;
+  /** Whether the organization decides, so that people cannot change it; only for pop-ups. */
+  readonly locked?: boolean;
 }
 
 /**
  * The permissions that were decided for a site, in the order in which prompts and the settings
  * page name them, and its pop-ups last.
  * @param decisions - The decisions of the site, if it has any.
+ * @param popups - Whether its pages may open pop-ups without a click, and who decided. With it,
+ *   the pop-ups row shows what is true now and not only the choice of a person: it is there
+ *   when a person decided, when the organization names the site, and when pop-ups are allowed
+ *   for all sites; without it, the default of blocking them shows no row.
  */
-export function permissionRows(decisions: SiteDecisions | undefined): PermissionRow[] {
-  return decidedPermissions.flatMap((name) => {
+export function permissionRows(
+  decisions: SiteDecisions | undefined,
+  popups?: PopupState,
+): PermissionRow[] {
+  return decidedPermissions.flatMap((name): PermissionRow[] => {
     const decision = decisions?.[name];
+    if (name === 'popups' && popups !== undefined) {
+      const shown = decision !== undefined || popups.source === 'policy' || popups.allowed;
+      if (!shown) return [];
+      return [
+        popups.source === 'policy'
+          ? { name, allowed: popups.allowed, locked: true }
+          : { name, allowed: popups.allowed },
+      ];
+    }
     return decision === undefined ? [] : [{ name, allowed: decision === 'allow' }];
   });
 }
@@ -104,8 +123,8 @@ export function decisionsOf(sites: SitePermissions, origin: string): SiteDecisio
 
 /**
  * Allows or blocks a permission that was decided for a site, or its pop-ups. A permission that
- * the site never asked for is not decided here: the site asks for it as before, and pop-ups
- * that nobody allowed or blocked stay blocked unless a click opens them.
+ * the site never asked for is not decided here: the site asks for it as before. The pop-ups of a
+ * site that nobody decided about follow the default, which this can turn around for the site.
  * @param sites - The decisions of all sites.
  * @param origin - The origin of the site.
  * @param permission - The permission, or `popups`.
@@ -117,7 +136,9 @@ export function setPermission(
   permission: DecidedPermission,
   allowed: boolean,
 ): SitePermissions {
-  if (decisionsOf(sites, origin)?.[permission] === undefined) return sites;
+  if (permission !== 'popups' && decisionsOf(sites, origin)?.[permission] === undefined) {
+    return sites;
+  }
   return decide(sites, origin, [permission], allowed ? 'allow' : 'block');
 }
 

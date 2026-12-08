@@ -211,7 +211,7 @@ A policy that fails validation is ignored; all valid policies still apply. The s
 ### Kinds of policies
 
 - **Setting policies** exist automatically for every setting with a `policy` attribute, under the name given there, such as `TabStripPosition`. As a mandatory policy, the value locks the setting; as a recommended policy (where `recommendedAllowed` is set), it changes the value users start from. Optional modules get an activation policy the same way, for example `WorkspacesEnabled`.
-- **Standalone policies** control behavior that is not a single setting, for example `UpdatePolicy`, `URLBlocklist` and `AuthServerAllowlist`. Extension policies such as `ExtensionInstallBlocklist` follow with extension support in M4.
+- **Standalone policies** control behavior that is not a single setting, for example `UpdatePolicy`, `URLBlocklist`, `PopupsAllowedForUrls` and `AuthServerAllowlist`. Extension policies such as `ExtensionInstallBlocklist` follow with extension support in M4.
 
 The complete M1 policy set is listed in [Enterprise](enterprise.md).
 

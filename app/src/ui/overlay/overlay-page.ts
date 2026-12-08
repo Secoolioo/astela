@@ -48,6 +48,8 @@ interface Popups {
   readonly site: string;
   readonly popups: readonly string[];
   readonly allowed: boolean;
+  /** Whether the organization decides about the site, so people cannot allow it. */
+  readonly managed: boolean;
 }
 
 /** The side of a split view that a question of a page shows over, in CSS pixels. */
@@ -1394,14 +1396,16 @@ export class OverlayPage extends LitElement {
                 </ul>`
         }
         ${
-          content.allowed
-            ? html`<p class="note" role="status">${this.t('overlay.popupsAllowed', site)}</p>`
-            : html`<button
-                type="button"
-                @click=${() => void this.bridge?.invoke('overlay.allowPopups', {})}
-              >
-                ${this.t('overlay.popupsAllow', site)}
-              </button>`
+          content.managed
+            ? html`<p class="note">${this.t('overlay.popupsManaged', site)}</p>`
+            : content.allowed
+              ? html`<p class="note" role="status">${this.t('overlay.popupsAllowed', site)}</p>`
+              : html`<button
+                  type="button"
+                  @click=${() => void this.bridge?.invoke('overlay.allowPopups', {})}
+                >
+                  ${this.t('overlay.popupsAllow', site)}
+                </button>`
         }
       </section>`;
   }

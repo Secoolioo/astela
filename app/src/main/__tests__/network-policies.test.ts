@@ -241,6 +241,27 @@ describe('networkRules', () => {
     expect(rules.blocks('https://blocked.example/x')).toBe(false);
   });
 
+  it('decides about pop-ups by the lists of their policies, also after a change of them', async () => {
+    const { rules, provider, policies, sink } = await started({
+      PopupsBlockedForUrls: ['[*.]ads.example', 'both.example', 'ads.example/path'],
+      PopupsAllowedForUrls: ['news.example', 'both.example'],
+    });
+    expect(rules.popupSite('https://ads.example/x')).toBe('block');
+    expect(rules.popupSite('https://www.ads.example/')).toBe('block');
+    expect(
+      sink.records
+        .filter((record) => record.message === 'Policy entries ignored')
+        .map((record) => record.fields),
+    ).toEqual([{ name: 'PopupsBlockedForUrls', positions: [3], reason: 'not a pattern' }]);
+    expect(rules.popupSite('https://news.example/')).toBe('allow');
+    expect(rules.popupSite('https://both.example/')).toBe('block');
+    expect(rules.popupSite('https://other.example/')).toBeUndefined();
+    provider.values = { PopupsAllowedForUrls: ['other.example'] };
+    await policies.refresh();
+    expect(rules.popupSite('https://ads.example/x')).toBeUndefined();
+    expect(rules.popupSite('https://other.example/')).toBe('allow');
+  });
+
   it('writes a record for each change of the lists, with the filters of each that count', async () => {
     const { provider, policies, sink } = await started({ URLBlocklist: ['a.example'] });
     const applied = (): unknown[] =>

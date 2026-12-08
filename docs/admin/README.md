@@ -119,6 +119,18 @@ For a proxy script, `{ "ProxyMode": "pac_script", "ProxyPacUrl": "https://wpad.e
 
 `*` also blocks local files, but never the browser's own pages, such as the settings, and, as in Chrome, not the internal pages of Chromium, such as its PDF viewer and the developer tools. A tab whose page is blocked says **This site is blocked** with the code `ERR_BLOCKED_BY_ADMINISTRATOR`, and the site never hears of the visit. Frames of blocked sites in other pages, also those of `<object>` and `<embed>`, stay empty. A page that a service worker of the site keeps, as web apps that work offline do, is replaced by **This site is blocked** as soon as it shows, in the same place of the history of the tab; the service worker of the site still sees the visit. Images, scripts and other parts of an allowed page are not checked, as in Chrome. A change applies to the next pages that load; open pages stay, and the `Network policies applied` record in the log tells when a change applies.
 
+### Pop-ups
+
+`DefaultPopupsSetting` chooses for all sites, with Chrome's numbers: `1` allows pop-ups without a click, `2` blocks them, as the browser does without the policy. `PopupsAllowedForUrls` and `PopupsBlockedForUrls` list sites in the same filter format as `URLBlocklist`. A window that a click opens is never blocked. A site in `PopupsBlockedForUrls` is blocked also with `DefaultPopupsSetting` of `1`, and one in `PopupsAllowedForUrls` opens windows without a click; the blocked list wins where both name an address. The lists beat what people decided for a site, and the settings, the popover of the pop-up blocker and site information show such a site as managed. As mandatory, `DefaultPopupsSetting` locks the choice for all sites in the settings.
+
+```json
+{
+  "DefaultPopupsSetting": 2,
+  "PopupsAllowedForUrls": ["intranet.example.com"],
+  "PopupsBlockedForUrls": ["ads.example.com"]
+}
+```
+
 ## Logs
 
 The browser writes its log to the folder `logs` of the profile, as JSON Lines: one JSON object per line with the time, the level, the part of the browser, the message and its fields.

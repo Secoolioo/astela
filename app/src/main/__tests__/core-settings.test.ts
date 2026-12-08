@@ -15,6 +15,7 @@ import {
   coreSettings,
   DownloadFolderSetting,
   HomePageSetting,
+  PopupsDefaultSetting,
   PictureInPictureEnabledSetting,
   ReaderEnabledSetting,
   ReaderFontSetting,
@@ -84,6 +85,14 @@ describe("the policies of settings with Chrome's formats", () => {
         value: undefined,
       });
     }
+  });
+
+  it("take Chrome's numbers for pop-ups: 1 allows them on all sites, 2 blocks those without a click", () => {
+    expect(policyValue(PopupsDefaultSetting, 1)).toBe('allow');
+    expect(policyValue(PopupsDefaultSetting, 2)).toBe('block');
+    expect(policyValue(PopupsDefaultSetting, 3)).toBeUndefined();
+    expect(policyValue(PopupsDefaultSetting, 'allow')).toBeUndefined();
+    expect(PopupsDefaultSetting.default).toBe('block');
   });
 
   it('give a web address without a scheme https, and keep refusing other schemes', () => {

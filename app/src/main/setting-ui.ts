@@ -30,6 +30,7 @@ export const settingUi: ReadonlyMap<string, SettingUi> = new Map<string, Setting
   ['contentBlocker.cookieNotices', { section: 'privacy', control: 'toggle', order: 2 }],
   ['contentBlocker.annoyances', { section: 'privacy', control: 'toggle', order: 3 }],
   ['zoom.default', { section: 'appearance', control: 'select', order: 10 }],
+  ['permissions.popups', { section: 'privacy', control: 'select', order: 5 }],
   ['permissions.sites', { section: 'privacy', control: 'list', order: 5 }],
   ['startup.page', { section: 'startup', control: 'select', order: 1 }],
   ['startup.urls', { section: 'startup', control: 'list', order: 2 }],

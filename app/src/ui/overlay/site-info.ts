@@ -381,7 +381,7 @@ export class SiteInfoPopover extends LitElement {
                     type="checkbox"
                     role="switch"
                     .checked=${row.allowed}
-                    ?disabled=${content.managed}
+                    ?disabled=${content.managed || row.locked === true}
                     @change=${(event: Event) =>
                       this.invoke('overlay.setSitePermission', {
                         id,
@@ -392,9 +392,13 @@ export class SiteInfoPopover extends LitElement {
                 </label>`,
             )
       }
-      ${content.managed ? html`<p class="note">${this.t('settings.managed')}</p>` : nothing}
       ${
-        content.permissions.length > 0 && !content.managed
+        content.managed || content.permissions.some((row) => row.locked === true)
+          ? html`<p class="note">${this.t('settings.managed')}</p>`
+          : nothing
+      }
+      ${
+        content.permissions.some((row) => row.locked !== true) && !content.managed
           ? html`<button
               type="button"
               @click=${() => this.invoke('overlay.resetSitePermissions', { id })}

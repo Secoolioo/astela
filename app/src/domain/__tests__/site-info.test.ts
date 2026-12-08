@@ -120,13 +120,41 @@ describe('permissions of a site', () => {
       popups: 'block',
       notifications: 'block',
     });
-    // Nobody decided about the pop-ups of the site, which stay blocked unless a click opens them.
-    expect(setPermission(sites, origin, 'popups', true)).toBe(sites);
+    // Nobody decided about the pop-ups of the site: the choice is made for the site now.
+    expect(setPermission(sites, origin, 'popups', true)[origin]).toEqual({
+      notifications: 'block',
+      camera: 'allow',
+      popups: 'allow',
+    });
     expect(resetPermissions(popups, origin)).toEqual({
       'https://other.example': { microphone: 'allow' },
       'https://ads.example': { popups: 'allow' },
     });
     expect(resetPermissions(popups, 'https://ads.example')['https://ads.example']).toBeUndefined();
+  });
+});
+
+describe('pop-ups row of a site', () => {
+  const decided = { popups: 'block' } as const;
+
+  it('shows no row while the default blocks them and nobody decided', () => {
+    expect(permissionRows(undefined, { allowed: false, source: 'default' })).toEqual([]);
+  });
+
+  it('shows what is true: a choice, the default that allows, and a list that is locked', () => {
+    expect(permissionRows(decided, { allowed: false, source: 'site' })).toEqual([
+      { name: 'popups', allowed: false },
+    ]);
+    expect(permissionRows(undefined, { allowed: true, source: 'default' })).toEqual([
+      { name: 'popups', allowed: true },
+    ]);
+    expect(permissionRows(undefined, { allowed: false, source: 'policy' })).toEqual([
+      { name: 'popups', allowed: false, locked: true },
+    ]);
+    // The list beats a choice that a person made earlier.
+    expect(permissionRows(decided, { allowed: true, source: 'policy' })).toEqual([
+      { name: 'popups', allowed: true, locked: true },
+    ]);
   });
 });
 

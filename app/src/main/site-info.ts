@@ -31,6 +31,7 @@ import {
 import {
   BlockerAllowedSitesSetting,
   ContentBlockerSetting,
+  PopupsDefaultSetting,
   SitePermissionsSetting,
 } from './core-settings.ts';
 import {
@@ -55,7 +56,7 @@ export interface SiteInfoDependencies extends SiteBlockingDependencies {
   /** The certificates, HTTPS-First and the permissions of the sessions of web pages. */
   readonly web: Pick<
     WebRequests,
-    'certificates' | 'certificateLog' | 'httpsFirst' | 'permissionStore'
+    'certificates' | 'certificateLog' | 'httpsFirst' | 'permissionStore' | 'popupStateOf'
   >;
   readonly logger: Logger;
 }
@@ -208,6 +209,11 @@ function connect(deps: SiteInfoDependencies): void {
     if (found === undefined || !found.content.page) return null;
     const store = deps.web.permissionStore(found.contents.session);
     if (store.managed()) return null;
+    // The lists of the organization decide about the pop-ups of the sites that they name.
+    if (permission === 'popups' && deps.web.popupStateOf(found.contents).source === 'policy') {
+      refresh(found.window, found.overlay, true);
+      return null;
+    }
     const sites = store.sites();
     const next = setPermission(sites, found.state.origin, permission, allowed);
     if (next !== sites && store.save(next) && permission !== 'popups') found.state.changed = true;
@@ -310,6 +316,7 @@ function connect(deps: SiteInfoDependencies): void {
   });
   const shownSettings = new Set<string>([
     SitePermissionsSetting.key,
+    PopupsDefaultSetting.key,
     ContentBlockerSetting.key,
     BlockerAllowedSitesSetting.key,
   ]);
@@ -387,7 +394,9 @@ function contentOf(
     page,
     private: window.isPrivate,
     permissions:
-      store === undefined ? [] : permissionRows(decisionsOf(store.sites(), state.origin)),
+      store === undefined || contents === undefined
+        ? []
+        : permissionRows(decisionsOf(store.sites(), state.origin), web.popupStateOf(contents)),
     managed: store?.managed() === true,
     changed: page && state.changed,
     cookies: page ? state.cookies : null,

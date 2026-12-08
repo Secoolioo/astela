@@ -48,6 +48,7 @@ const PopupsPopover = v.strictObject({
     v.maxLength(blockedPopupLimit),
   ),
   allowed: v.boolean(),
+  managed: v.boolean(),
 });
 
 /**
@@ -459,11 +460,13 @@ const SiteInfoId = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 
 /**
  * A permission of a site that it asked for and that was decided, or whether its pages may open
- * pop-ups without a click, and whether it is allowed.
+ * pop-ups without a click, and whether it is allowed; `locked` for the pop-ups of a site that
+ * the organization names, which people cannot change.
  */
 const SitePermissionRow = v.strictObject({
   name: v.picklist(['camera', 'microphone', 'location', 'notifications', 'clipboard', 'popups']),
   allowed: v.boolean(),
+  locked: v.exactOptional(v.boolean()),
 });
 
 /**

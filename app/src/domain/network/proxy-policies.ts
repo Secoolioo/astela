@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { definePolicy, type PolicyDefinition } from '../policy/policy.ts';
+import { popupPolicies } from '../permissions/popup-policy.ts';
 import { URLAllowlist, URLBlocklist } from '../policy/url-filter.ts';
 
 // The policies of the network connection decide where the traffic of every page goes and to
@@ -74,13 +75,15 @@ export const proxyPolicies: readonly PolicyDefinition<unknown>[] = [
 
 /**
  * The policies of the network: the proxy, the servers that may get the sign-in of the system,
- * and the addresses that pages may not load (`url-filter.ts`).
+ * the addresses that pages may not load (`url-filter.ts`), and the sites that may or may not
+ * open pop-ups without a click (`popup-policy.ts`), which read the same filters.
  */
 export const networkPolicies: readonly PolicyDefinition<unknown>[] = [
   ...proxyPolicies,
   AuthServerAllowlist,
   URLBlocklist,
   URLAllowlist,
+  ...popupPolicies,
 ];
 
 /** The proxy that a session uses, in the fields of Electron's `setProxy`. */

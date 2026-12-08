@@ -12,12 +12,13 @@ import type { Blocking } from '../domain/blocker/blocking.ts';
 import type { DocumentReader } from '../domain/blocker/document-requests.ts';
 import { freeName, pathKey } from '../domain/downloads/downloads.ts';
 import {
-  allowsPopups,
   decide,
   originOf,
   storageAccessOpen,
+  type PermissionDecision,
   type SitePermissions,
 } from '../domain/permissions/site-permissions.ts';
+import { popupState, type PopupState } from '../domain/permissions/popup-policy.ts';
 import { fittedPopup, popupBounds, popupFrame } from '../domain/windows/popup-bounds.ts';
 import type { SettingsService } from '../domain/settings/settings-service.ts';
 import type { Logger } from '../kernel/logging/logger.ts';
@@ -55,6 +56,7 @@ import {
   DownloadFolderSetting,
   HttpAllowlistSetting,
   HttpsFirstSetting,
+  PopupsDefaultSetting,
   SitePermissionsSetting,
 } from './core-settings.ts';
 import type { Downloads } from './downloads.ts';
@@ -117,6 +119,11 @@ export interface WebRequestOptions {
    * the pipeline asks before its other steps; without it, nothing is blocked by policy.
    */
   readonly urlPolicy?: RequestInterceptor | undefined;
+  /**
+   * What the policies `PopupsBlockedForUrls` and `PopupsAllowedForUrls` decide for the page at
+   * an address; without it, no policy names a site.
+   */
+  readonly popupSite?: ((url: string) => PermissionDecision | undefined) | undefined;
   readonly logger: Logger;
 }
 
@@ -185,6 +192,12 @@ export interface WebRequests {
   permissions(session: Session): PermissionHandler;
   /** Where the decisions of the pages of a session are kept, as their kind of window decides. */
   permissionStore(session: Session): PermissionStore;
+  /**
+   * Whether the page of a web contents may open pop-ups without a click, and who decided: the
+   * lists of the policies, then the choice that a person made for its site in the store of its
+   * kind of window, then the default of all sites.
+   */
+  popupStateOf(contents: WebContents): PopupState;
   /** Gives a session of web content that was made after this code the frame preload. */
   protect(session: Session): void;
   /**
@@ -540,18 +553,27 @@ export function webRequests(options: WebRequestOptions): WebRequests {
       private: options.isPrivate(s),
       setting: settings.get(BlockThirdPartyCookiesSetting),
     });
+  const popupStateOf = (contents: WebContents): PopupState => {
+    const url = contents.getURL();
+    const origin = originOf(url);
+    // A page without a site, such as one of the browser, has no decision and keeps the default.
+    const sites = permissionStore(contents.session).sites();
+    const person =
+      origin !== undefined && Object.hasOwn(sites, origin) ? sites[origin]?.popups : undefined;
+    return popupState(
+      origin === undefined ? undefined : options.popupSite?.(url),
+      person,
+      settings.get(PopupsDefaultSetting),
+    );
+  };
   // Pages open windows after a click, and those of the sites that people allowed also without
   // one, in the store of the decisions of their kind of window.
   const popups = popupBlocker({
     windows,
     router: options.router,
     overlay: options.overlay,
-    allows: (contents) => {
-      const origin = originOf(contents.getURL());
-      return (
-        origin !== undefined && allowsPopups(permissionStore(contents.session).sites(), origin)
-      );
-    },
+    allows: (contents) => popupStateOf(contents).allowed,
+    managed: (contents) => popupStateOf(contents).source === 'policy',
     allow: (contents) => {
       const origin = originOf(contents.getURL());
       const store = permissionStore(contents.session);
@@ -596,6 +618,7 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     blocksPopup,
     permissions,
     permissionStore,
+    popupStateOf,
     protect,
     forget: (s) => {
       certificateLog.forget(s);

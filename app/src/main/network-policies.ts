@@ -18,6 +18,12 @@ import {
   type ProxyOutcome,
   type ProxySettings,
 } from '../domain/network/proxy-policies.ts';
+import {
+  popupLists,
+  PopupsAllowedForUrls,
+  PopupsBlockedForUrls,
+  type PopupLists,
+} from '../domain/permissions/popup-policy.ts';
 import type { PolicyService } from '../domain/policy/policy-service.ts';
 import {
   URLAllowlist,
@@ -59,6 +65,11 @@ export interface NetworkRules extends RequestInterceptor {
    * not load for it.
    */
   readonly blocks: (url: string) => boolean;
+  /**
+   * What `PopupsBlockedForUrls` and `PopupsAllowedForUrls` decide for the page at an address
+   * about pop-ups without a click, or `undefined` when neither names it.
+   */
+  readonly popupSite: PopupLists['listed'];
 }
 
 /**
@@ -111,6 +122,13 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
     return { ...urlFilters(lists[0], lists[1], domainToASCII), lists };
   };
   let filters = readFilters();
+  const readPopups = (): PopupLists =>
+    popupLists(
+      policies.mandatoryValue(PopupsBlockedForUrls) ?? [],
+      policies.mandatoryValue(PopupsAllowedForUrls) ?? [],
+      domainToASCII,
+    );
+  let popups = readPopups();
 
   // What the policies of the network do is written once for each change of it, also once they
   // are gone: the proxy that they set, the filters of the lists, and what they set but does
@@ -118,8 +136,8 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
   // policies applied` hold now. A changed entry of a list writes a record too, with the number
   // of filters of each list that count.
   const outcome = (): string =>
-    JSON.stringify([proxy.settings, proxy.unused, filters.ignored, filters.lists]);
-  let reported = JSON.stringify([undefined, [], [], [[], []]]);
+    JSON.stringify([proxy.settings, proxy.unused, filters.ignored, filters.lists, popups.ignored]);
+  let reported = JSON.stringify([undefined, [], [], [[], []], []]);
   const report = (): void => {
     if (outcome() === reported) return;
     reported = outcome();
@@ -128,12 +146,15 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
       unused: proxy.unused.length,
       blocklist: filters.counts.URLBlocklist,
       allowlist: filters.counts.URLAllowlist,
-      ignoredEntries: filters.ignored.reduce((sum, { positions }) => sum + positions.length, 0),
+      ignoredEntries: [...filters.ignored, ...popups.ignored].reduce(
+        (sum, { positions }) => sum + positions.length,
+        0,
+      ),
     });
     for (const { policy, reason } of proxy.unused) {
       logger.warn('Policy value has no effect', { name: policy, reason });
     }
-    for (const { policy, positions, reason } of filters.ignored) {
+    for (const { policy, positions, reason } of [...filters.ignored, ...popups.ignored]) {
       logger.warn('Policy entries ignored', { name: policy, positions, reason });
     }
   };
@@ -147,6 +168,9 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
     if (names.includes(AuthServerAllowlist.name)) applyServers();
     if (names.includes(URLBlocklist.name) || names.includes(URLAllowlist.name)) {
       filters = readFilters();
+    }
+    if (names.includes(PopupsBlockedForUrls.name) || names.includes(PopupsAllowedForUrls.name)) {
+      popups = readPopups();
     }
     if (names.some((name) => proxyNames.has(name))) {
       const before = proxy.settings;
@@ -170,6 +194,7 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
       if (proxy.settings !== undefined) void setProxy(s, proxy.settings);
     },
     blocks: (url) => filters.filter.blocks(url),
+    popupSite: (url) => popups.listed(url),
     // Pages and frames that the policies block do not load, as with Chrome: main frames, frames
     // and the frames of `<object>` and `<embed>`, which Electron reports as `object`. The other
     // requests of the pages that may load reach the next steps.

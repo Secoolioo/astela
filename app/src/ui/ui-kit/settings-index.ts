@@ -17,6 +17,7 @@ export const choices = {
   'appearance.titleBar': ['integrated', 'system'],
   'startup.page': ['restore', 'newtab', 'pages'],
   'reader.font': ['browser', 'serif'],
+  'permissions.popups': ['block', 'allow'],
 } as const;
 
 /** A setting that the settings page offers as a choice between a few values. */
@@ -441,6 +442,16 @@ export const settingsIndex: readonly SettingsSection[] = [
       {
         id: 'clear-data',
         keys: ['settings.clearData', 'settings.clearDataNote', 'settings.clearData.keywords'],
+      },
+      {
+        id: 'permissions.popups',
+        settings: ['permissions.popups', 'permissions.sites'],
+        keys: [
+          'settings.popups',
+          'settings.popupsNote',
+          'settings.popups.keywords',
+          ...optionKeys('permissions.popups', 'settings.popups'),
+        ],
       },
       {
         id: 'permissions.sites',

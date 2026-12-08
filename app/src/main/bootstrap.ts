@@ -466,6 +466,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           framePreload: layout.framePreload,
           readerPageOf: (contents) => reader?.pageOf(contents),
           urlPolicy: networkRules,
+          popupSite: networkRules?.popupSite,
           logger,
         })),
       (error: unknown) => {

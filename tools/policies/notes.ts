@@ -143,6 +143,27 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     details:
       'A video that shows in picture in picture stays there, and pages that offer picture in picture themselves keep it.',
   },
+  DefaultPopupsSetting: {
+    summary:
+      'Whether pages may open pop-ups without a click on all sites: `1` allows them, `2` blocks them, as the browser does without the policy.',
+    details:
+      'A pop-up that a click opens is never blocked. A site that `PopupsAllowedForUrls` or `PopupsBlockedForUrls` names follows those lists, and a choice that a person made for a single site still counts for sites that no list names. As a mandatory policy it also locks the choice for all sites in the settings.',
+    example: 1,
+  },
+  PopupsAllowedForUrls: {
+    summary:
+      "The sites whose pages may open pop-ups without a click, in Chrome's patterns of sites: `example.com` names that host, `[*.]example.com` also every host below it, and `https://example.com:8443` narrows the scheme and the port, where `*` stands for any.",
+    details:
+      'The list wins over a choice of a person and over `DefaultPopupsSetting`. The pop-up blocker and site information show such a site as managed, and people cannot change it. When `PopupsBlockedForUrls` names the same site, the blocked list wins. A scheme without a port means its default port; a path is not part of a pattern. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.',
+    example: ['[*.]intranet.example.com', 'https://portal.example.org'],
+  },
+  PopupsBlockedForUrls: {
+    summary:
+      "The sites whose pages may open pop-ups only after a click, in Chrome's patterns of sites such as `[*.]example.com`, as for `PopupsAllowedForUrls`, also while `DefaultPopupsSetting` allows pop-ups.",
+    details:
+      'The list wins over a choice of a person. The pop-up blocker and site information show such a site as managed, and people cannot allow it. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.',
+    example: ['[*.]ads.example.com'],
+  },
   PrivateModeAvailability: {
     summary: '`1` keeps people from opening private windows; `0` allows them.',
     details:

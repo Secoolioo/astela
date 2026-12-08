@@ -1028,6 +1028,7 @@ export class SettingsPage extends LitElement {
     }),
     'network.secureDns': (page) => ({ render: () => page.renderSecureDns() }),
     'clear-data': (page) => ({ render: () => page.renderClearData() }),
+    'permissions.popups': (page) => ({ render: () => page.renderPopups() }),
     'permissions.sites': (page) => ({ render: () => page.renderSitePermissions() }),
     'commandPalette.enabled': (page) => ({
       render: () =>
@@ -1240,9 +1241,14 @@ export class SettingsPage extends LitElement {
   /** Translates a key that is put together from parts, such as an option of a setting. */
   private readonly tk = (key: string): string => (isMessageKey(key) ? this.t(key) : key);
 
-  private renderLabel(key: MessageKey, setting: SettingView | undefined): TemplateResult {
+  private renderLabel(
+    key: MessageKey,
+    setting: SettingView | undefined,
+    note?: MessageKey,
+  ): TemplateResult {
     return html`<span class="label">
       <span>${this.t(key)}</span>
+      ${note === undefined ? nothing : html`<span class="note">${this.t(note)}</span>`}
       ${
         setting?.restart === true && !setting.locked
           ? html`<span class="note">${this.t('settings.restartNote')}</span>`
@@ -1258,12 +1264,17 @@ export class SettingsPage extends LitElement {
    * @param available - Whether the setting works with the other settings of now; otherwise
    *   the row says why not, and its options are disabled.
    */
-  private renderChoice(key: ChoiceKey, label: MessageKey, available = true): TemplateResult {
+  private renderChoice(
+    key: ChoiceKey,
+    label: MessageKey,
+    available = true,
+    note?: MessageKey,
+  ): TemplateResult {
     const setting = this.client?.get(key);
     return html`<div class="row">
       ${
         available
-          ? this.renderLabel(label, setting)
+          ? this.renderLabel(label, setting, note)
           : html`<span class="label">
               <span>${this.t(label)}</span>
               <span class="note">${this.t('settings.needsTopTabs')}</span>
@@ -1400,13 +1411,80 @@ export class SettingsPage extends LitElement {
     </div>`;
   }
 
+  /**
+   * Whether pages may open pop-ups without a click, and the sites that people allowed or
+   * blocked in the address bar or in site information, each with a way to change and to remove
+   * its decision. A site that the organization names is not listed: its decision comes first.
+   */
+  private renderPopups(): TemplateResult {
+    const t = this.t;
+    const stored = this.client?.get('permissions.sites');
+    const sites = decisionsOf(stored?.value);
+    const disabled = stored?.locked !== false;
+    const origins = Object.keys(sites)
+      .filter((origin) => sites[origin]?.popups !== undefined)
+      .toSorted();
+    const save = (next: Decisions): void => void this.client?.set('permissions.sites', next);
+    return html`${this.renderChoice('permissions.popups', 'settings.popups', true, 'settings.popupsNote')}
+      <div class="row stack">
+        <span class="label">
+          <span id="popup-sites">${t('settings.popupsSites')}</span>
+          ${this.isManaged(stored) ? this.managedNote(stored) : nothing}
+        </span>
+        ${
+          origins.length === 0
+            ? html`<span class="note">${t('settings.popupsNone')}</span>`
+            : html`<ul class="sites permissions" aria-labelledby="popup-sites">
+                ${origins.map((origin) => {
+                  const decision = sites[origin]?.popups;
+                  const label = t('settings.permission.popups');
+                  const params = { permission: label, site: origin };
+                  return html`<li>
+                    <span class="site">${origin}</span>
+                    <span class="permission">
+                      <select
+                        aria-label=${t('settings.permissionFor', params)}
+                        ?disabled=${disabled}
+                        @change=${(event: Event) => {
+                          const value =
+                            event.target instanceof HTMLSelectElement ? event.target.value : '';
+                          if (value === 'allow' || value === 'block') {
+                            save({ ...sites, [origin]: { ...sites[origin], popups: value } });
+                          }
+                        }}
+                      >
+                        <option value="allow" ?selected=${decision === 'allow'}>
+                          ${t('settings.permissionAllow')}
+                        </option>
+                        <option value="block" ?selected=${decision === 'block'}>
+                          ${t('settings.permissionBlock')}
+                        </option>
+                      </select>
+                      <button
+                        ?disabled=${disabled}
+                        aria-label=${t('settings.permissionRemove', params)}
+                        @click=${() => save(withoutDecision(sites, origin, 'popups'))}
+                      >
+                        ${t('settings.remove')}
+                      </button>
+                    </span>
+                  </li>`;
+                })}
+              </ul>`
+        }
+      </div>`;
+  }
+
   /** What sites may use, by site, with a way to change and to remove each decision. */
   private renderSitePermissions(): TemplateResult {
     const t = this.t;
     const setting = this.client?.get('permissions.sites');
     const sites = decisionsOf(setting?.value);
     const disabled = setting?.locked !== false;
-    const origins = Object.keys(sites).toSorted();
+    // The pop-ups of sites have their own row.
+    const origins = Object.keys(sites)
+      .filter((origin) => shownPermissions.some((name) => sites[origin]?.[name] !== undefined))
+      .toSorted();
     const save = (next: Decisions): void => void this.client?.set('permissions.sites', next);
     return html`<div class="row stack">
       <span class="label">
@@ -1425,7 +1503,7 @@ export class SettingsPage extends LitElement {
                 (origin) =>
                   html`<li>
                     <span class="site">${origin}</span>
-                    ${permissionNames.map((name) => {
+                    ${shownPermissions.map((name) => {
                       const decision = sites[origin]?.[name];
                       if (decision === undefined) return nothing;
                       const label = t(permissionLabels[name]);
@@ -3208,6 +3286,9 @@ const permissionNames: readonly PermissionName[] = [
   'clipboard',
   'popups',
 ];
+
+/** The permissions of the row of site permissions; the pop-ups have a row of their own. */
+const shownPermissions = permissionNames.filter((name) => name !== 'popups');
 
 /** What the user decided for each site, by origin. */
 type Decisions = Readonly<Record<string, Partial<Record<PermissionName, 'allow' | 'block'>>>>;

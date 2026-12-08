@@ -33,6 +33,8 @@ export interface PopupBlockerOptions {
   readonly overlay: OverlayOptions;
   /** Whether people allowed the site of a page to open pop-ups without a click, in its session. */
   readonly allows: (contents: WebContents) => boolean;
+  /** Whether the policies of the organization decide about the site of a page. */
+  readonly managed: (contents: WebContents) => boolean;
   /** Lets the site of a page open pop-ups without a click from now on, in its session. */
   readonly allow: (contents: WebContents) => void;
 }
@@ -139,7 +141,8 @@ function connect(options: PopupBlockerOptions): void {
   router.handle(AllowPopups, (_request, { sender }) => {
     const shown = popoverOfSender(sender);
     const contents = shown?.window.activeTabContents;
-    if (shown === undefined || contents === undefined) return null;
+    // A site that the organization names is not for people to change.
+    if (shown === undefined || contents === undefined || options.managed(contents)) return null;
     options.allow(contents);
     refresh(shown.window, shown.overlay);
     return null;
@@ -193,5 +196,6 @@ function popoverOf(
     site: new URL(origin).host.slice(0, 300),
     popups: [...list.urls],
     allowed: current.options.allows(contents),
+    managed: current.options.managed(contents),
   };
 }

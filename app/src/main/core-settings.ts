@@ -28,7 +28,10 @@ import {
   type TextSize,
   type WebFonts,
 } from '../domain/appearance/appearance.ts';
-import type { SitePermissions } from '../domain/permissions/site-permissions.ts';
+import type {
+  PermissionDecision as SiteDecision,
+  SitePermissions,
+} from '../domain/permissions/site-permissions.ts';
 import { defineSetting } from '../domain/settings/setting.ts';
 import {
   tabStripPositions,
@@ -354,6 +357,28 @@ export const SitePermissionsSetting = defineSetting<SitePermissions>({
   ),
   default: {},
   scope: 'global',
+});
+
+/**
+ * Whether pages may open pop-ups without a click on all sites, which `block` does not allow:
+ * the default of the pop-up blocker. People decide for single sites in the pop-up blocker and
+ * in site information, and the policies `PopupsAllowedForUrls` and `PopupsBlockedForUrls` name
+ * sites for the organization. A policy can set or recommend it, with Chrome's numbers: 1 allows
+ * pop-ups on all sites, 2 blocks those without a click.
+ */
+export const PopupsDefaultSetting = defineSetting<SiteDecision>({
+  key: 'permissions.popups',
+  schema: v.picklist(['allow', 'block']),
+  default: 'block',
+  scope: 'global',
+  policy: {
+    name: 'DefaultPopupsSetting',
+    recommended: true,
+    schema: v.pipe(
+      v.picklist([1, 2]),
+      v.transform((value) => (value === 1 ? 'allow' : 'block')),
+    ),
+  },
 });
 
 /**
@@ -769,6 +794,7 @@ export const coreSettings = [
   DefaultZoomSetting,
   SiteZoomSetting,
   SitePermissionsSetting,
+  PopupsDefaultSetting,
   StartupSetting,
   StartupPagesSetting,
   DownloadFolderSetting,

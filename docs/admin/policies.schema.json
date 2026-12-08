@@ -71,6 +71,12 @@
       "type": "boolean",
       "examples": [false]
     },
+    "DefaultPopupsSetting": {
+      "description": "Whether pages may open pop-ups without a click on all sites: 1 allows them, 2 blocks them, as the browser does without the policy. A pop-up that a click opens is never blocked. A site that PopupsAllowedForUrls or PopupsBlockedForUrls names follows those lists, and a choice that a person made for a single site still counts for sites that no list names. As a mandatory policy it also locks the choice for all sites in the settings.",
+      "type": "integer",
+      "enum": [1, 2],
+      "examples": [1]
+    },
     "DefaultSearchProviderSearchURL": {
       "description": "The search address of the address bar and the new tab page. An https address with {searchTerms}, as in Chrome, or %s where the search terms go, such as https://search.example.com/search?q={searchTerms}. Chrome's other parameters, such as {inputEncoding}, are not replaced. Mandatory only. Sensitive: applies only from managed/.",
       "type": "string",
@@ -140,6 +146,18 @@
       "description": "Turns the picture in picture of the browser on or off: its button next to the address bar and its menu items. A video that shows in picture in picture stays there, and pages that offer picture in picture themselves keep it.",
       "type": "boolean",
       "examples": [false]
+    },
+    "PopupsAllowedForUrls": {
+      "description": "The sites whose pages may open pop-ups without a click, in Chrome's patterns of sites: example.com names that host, [*.]example.com also every host below it, and https://example.com:8443 narrows the scheme and the port, where * stands for any. The list wins over a choice of a person and over DefaultPopupsSetting. The pop-up blocker and site information show such a site as managed, and people cannot change it. When PopupsBlockedForUrls names the same site, the blocked list wins. A scheme without a port means its default port; a path is not part of a pattern. Entries that are no patterns are ignored and logged. A change applies to the next pop-up. Mandatory only.",
+      "type": "array",
+      "items": { "type": "string" },
+      "examples": [["[*.]intranet.example.com", "https://portal.example.org"]]
+    },
+    "PopupsBlockedForUrls": {
+      "description": "The sites whose pages may open pop-ups only after a click, in Chrome's patterns of sites such as [*.]example.com, as for PopupsAllowedForUrls, also while DefaultPopupsSetting allows pop-ups. The list wins over a choice of a person. The pop-up blocker and site information show such a site as managed, and people cannot allow it. Entries that are no patterns are ignored and logged. A change applies to the next pop-up. Mandatory only.",
+      "type": "array",
+      "items": { "type": "string" },
+      "examples": [["[*.]ads.example.com"]]
     },
     "PrivateModeAvailability": {
       "description": "1 keeps people from opening private windows; 0 allows them. With 1, the menus have no New private window or grey it out, and its shortcut reaches the page. Chrome's 2, which makes every window private, is not supported and not valid. Mandatory only.",

@@ -49,13 +49,13 @@ In M5, a native Node-API addon is planned. It will use `RegisterGPNotification` 
 
 M1 is planned to ship about 22 policies. The table is the plan; the policies of the current version are those of the [policy reference](../admin/policies.md). Of the table, `NewTabPageLocation`, `SafeModeAvailability` and `ManagedSettings` do not exist yet, and of the `DefaultSearchProvider*` policies only `DefaultSearchProviderSearchURL` exists.
 
-| Group    | Policies                                                                                                                                                                                                             |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Update   | `UpdatePolicy`, `TargetChannel`, `TargetVersionPrefix`, `UpdateURL` (mirror), `AutoUpdateCheckPeriodMinutes`                                                                                                         |
-| Network  | `ProxyMode`, `ProxyPacUrl`, `ProxyServer`, `ProxyBypassList`, `DnsOverHttpsMode`, `DnsOverHttpsTemplates`, `AuthServerAllowlist`                                                                                     |
-| Content  | `URLBlocklist`, `URLAllowlist`, `HomepageLocation`, `RestoreOnStartup` with `RestoreOnStartupURLs`, `NewTabPageLocation`, the `DefaultSearchProvider*` policies                                                      |
-| Features | `PrivateModeAvailability`, `DeveloperToolsAvailability`, `DownloadDirectory`, `PromptForDownloadLocation`, `SafeModeAvailability`, and `<Module>Enabled` for every optional module (for example `WorkspacesEnabled`) |
-| Locks    | Every setting with a `policy` attribute is automatically a policy. In addition, `ManagedSettings` takes JSON that sets settings by key, each with a `Status` of `locked` or `default`.                               |
+| Group    | Policies                                                                                                                                                                                                                                |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Update   | `UpdatePolicy`, `TargetChannel`, `TargetVersionPrefix`, `UpdateURL` (mirror), `AutoUpdateCheckPeriodMinutes`                                                                                                                            |
+| Network  | `ProxyMode`, `ProxyPacUrl`, `ProxyServer`, `ProxyBypassList`, `DnsOverHttpsMode`, `DnsOverHttpsTemplates`, `AuthServerAllowlist`                                                                                                        |
+| Content  | `URLBlocklist`, `URLAllowlist`, `DefaultPopupsSetting`, `PopupsAllowedForUrls`, `PopupsBlockedForUrls`, `HomepageLocation`, `RestoreOnStartup` with `RestoreOnStartupURLs`, `NewTabPageLocation`, the `DefaultSearchProvider*` policies |
+| Features | `PrivateModeAvailability`, `DeveloperToolsAvailability`, `DownloadDirectory`, `PromptForDownloadLocation`, `SafeModeAvailability`, and `<Module>Enabled` for every optional module (for example `WorkspacesEnabled`)                    |
+| Locks    | Every setting with a `policy` attribute is automatically a policy. In addition, `ManagedSettings` takes JSON that sets settings by key, each with a `Status` of `locked` or `default`.                                                  |
 
 `UpdatePolicy` takes one of three values:
 

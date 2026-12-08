@@ -23,6 +23,7 @@ A policy that is not on this page is unknown to this version. The browser ignore
 | [ContentBlockerCookieNoticesEnabled](#contentblockercookienoticesenabled) | `contentBlocker.cookieNotices`   | mandatory or recommended | no        |
 | [ContentBlockerEnabled](#contentblockerenabled)                           | `contentBlocker.enabled`         | mandatory or recommended | no        |
 | [DefaultBrowserSettingEnabled](#defaultbrowsersettingenabled)             |                                  | mandatory only           | no        |
+| [DefaultPopupsSetting](#defaultpopupssetting)                             | `permissions.popups`             | mandatory or recommended | no        |
 | [DefaultSearchProviderSearchURL](#defaultsearchprovidersearchurl)         | `search.urlTemplate`             | mandatory only           | yes       |
 | [DeveloperToolsAvailability](#developertoolsavailability)                 |                                  | mandatory only           | no        |
 | [DnsOverHttpsMode](#dnsoverhttpsmode)                                     | `network.secureDns`              | mandatory only           | yes       |
@@ -33,6 +34,8 @@ A policy that is not on this page is unknown to this version. The browser ignore
 | [HttpsOnlyMode](#httpsonlymode)                                           | `privacy.httpsFirst`             | mandatory only           | no        |
 | [ImportEnabled](#importenabled)                                           |                                  | mandatory only           | no        |
 | [PictureInPictureEnabled](#pictureinpictureenabled)                       | `pictureInPicture.enabled`       | mandatory or recommended | no        |
+| [PopupsAllowedForUrls](#popupsallowedforurls)                             |                                  | mandatory only           | no        |
+| [PopupsBlockedForUrls](#popupsblockedforurls)                             |                                  | mandatory only           | no        |
 | [PrivateModeAvailability](#privatemodeavailability)                       |                                  | mandatory only           | no        |
 | [PromptForDownloadLocation](#promptfordownloadlocation)                   | `downloads.ask`                  | mandatory or recommended | no        |
 | [ProxyBypassList](#proxybypasslist)                                       |                                  | mandatory only           | yes       |
@@ -444,6 +447,39 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 <false/>
 ```
 
+## DefaultPopupsSetting
+
+Whether pages may open pop-ups without a click on all sites: `1` allows them, `2` blocks them, as the browser does without the policy.
+
+- Value: integer (one of `1`, `2`)
+- Levels: mandatory or recommended
+- Sensitive: no
+- Restart needed: no
+- Setting: `permissions.popups`
+
+A pop-up that a click opens is never blocked. A site that `PopupsAllowedForUrls` or `PopupsBlockedForUrls` names follows those lists, and a choice that a person made for a single site still counts for sites that no list names. As a mandatory policy it also locks the choice for all sites in the settings.
+
+Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
+
+```json
+{
+  "DefaultPopupsSetting": 1
+}
+```
+
+Windows:
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Astela" /v DefaultPopupsSetting /t REG_DWORD /d 1 /f
+```
+
+macOS, in a configuration profile for `io.github.secoolioo.astela`:
+
+```xml
+<key>DefaultPopupsSetting</key>
+<integer>1</integer>
+```
+
 ## DefaultSearchProviderSearchURL
 
 The search address of the address bar and the new tab page.
@@ -774,6 +810,78 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 ```xml
 <key>PictureInPictureEnabled</key>
 <false/>
+```
+
+## PopupsAllowedForUrls
+
+The sites whose pages may open pop-ups without a click, in Chrome's patterns of sites: `example.com` names that host, `[*.]example.com` also every host below it, and `https://example.com:8443` narrows the scheme and the port, where `*` stands for any.
+
+- Value: list of strings
+- Levels: mandatory only
+- Sensitive: no
+- Restart needed: no
+- Setting: none
+
+The list wins over a choice of a person and over `DefaultPopupsSetting`. The pop-up blocker and site information show such a site as managed, and people cannot change it. When `PopupsBlockedForUrls` names the same site, the blocked list wins. A scheme without a port means its default port; a path is not part of a pattern. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.
+
+Linux, in a file in `/etc/astela/policies/managed/`:
+
+```json
+{
+  "PopupsAllowedForUrls": ["[*.]intranet.example.com", "https://portal.example.org"]
+}
+```
+
+Windows:
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Astela\PopupsAllowedForUrls" /v 1 /t REG_SZ /d "[*.]intranet.example.com" /f
+reg add "HKLM\SOFTWARE\Policies\Astela\PopupsAllowedForUrls" /v 2 /t REG_SZ /d "https://portal.example.org" /f
+```
+
+macOS, in a configuration profile for `io.github.secoolioo.astela`:
+
+```xml
+<key>PopupsAllowedForUrls</key>
+<array>
+  <string>[*.]intranet.example.com</string>
+  <string>https://portal.example.org</string>
+</array>
+```
+
+## PopupsBlockedForUrls
+
+The sites whose pages may open pop-ups only after a click, in Chrome's patterns of sites such as `[*.]example.com`, as for `PopupsAllowedForUrls`, also while `DefaultPopupsSetting` allows pop-ups.
+
+- Value: list of strings
+- Levels: mandatory only
+- Sensitive: no
+- Restart needed: no
+- Setting: none
+
+The list wins over a choice of a person. The pop-up blocker and site information show such a site as managed, and people cannot allow it. Entries that are no patterns are ignored and logged. A change applies to the next pop-up.
+
+Linux, in a file in `/etc/astela/policies/managed/`:
+
+```json
+{
+  "PopupsBlockedForUrls": ["[*.]ads.example.com"]
+}
+```
+
+Windows:
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Astela\PopupsBlockedForUrls" /v 1 /t REG_SZ /d "[*.]ads.example.com" /f
+```
+
+macOS, in a configuration profile for `io.github.secoolioo.astela`:
+
+```xml
+<key>PopupsBlockedForUrls</key>
+<array>
+  <string>[*.]ads.example.com</string>
+</array>
 ```
 
 ## PrivateModeAvailability

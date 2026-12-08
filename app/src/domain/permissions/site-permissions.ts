@@ -128,17 +128,6 @@ export function isGranted(
 }
 
 /**
- * Whether the pages of a site may open windows without a click, which the pop-up blocker
- * otherwise blocks: only when people allowed it. A site that people blocked opens windows after
- * a click, as one without a decision does.
- * @param sites - The decisions of all sites.
- * @param origin - The origin of the page.
- */
-export function allowsPopups(sites: SitePermissions, origin: string): boolean {
-  return Object.hasOwn(sites, origin) && sites[origin]?.popups === 'allow';
-}
-
-/**
  * Records a decision of the user for some permissions of a site.
  * @param sites - The decisions of all sites.
  * @param origin - The origin of the page.
