@@ -200,6 +200,8 @@ describe('JsonFileSettingsStore', () => {
     await expect(store.save({ user: { a: 1 }, workspaces: {} }, [])).rejects.toThrow(
       /could not be read/,
     );
+    // No change waits to be written, so nothing that the file may name goes.
+    expect(await store.written()).toBe(false);
     expect(statSync(join(dir, 'settings.json')).isDirectory()).toBe(true);
   });
 
@@ -241,6 +243,37 @@ describe('JsonFileSettingsStore', () => {
     const saved = store.save({ user: {}, workspaces: {} }, []);
     clock.advance(300);
     await expect(saved).rejects.toThrow(/ENOTDIR|EEXIST|ENOENT/);
+  });
+
+  it('tells whether the pending change was written, as the file keeps what it named until then', async () => {
+    const dir = tempDir();
+    const file = join(dir, 'settings.json');
+    const clock = new ManualClock();
+    const store = new JsonFileSettingsStore(file, join(dir, 'rejected.json'), clock);
+    // Without a pending change, there is no write to wait for.
+    expect(await store.written()).toBe(false);
+    const user = {
+      'newtab.background': { kind: 'image', file: 'background-0123456789abcdef.png' },
+    };
+    const saved = store.save({ user, workspaces: {} }, []);
+    const written = store.written();
+    clock.advance(300);
+    await saved;
+    expect(await written).toBe(true);
+    // A folder in the place of the temporary file makes the next write fail, as a settings file
+    // that is read-only or that another program holds makes it fail on Windows.
+    mkdirSync(`${file}.${String(process.pid)}.tmp`);
+    const failed = store.save({ user: {}, workspaces: {} }, []);
+    const notWritten = store.written();
+    clock.advance(300);
+    await expect(failed).rejects.toThrow(/settings\.json/);
+    expect(await notWritten).toBe(false);
+    // The file still names the image.
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      $schemaVersion: 1,
+      user,
+      workspaces: {},
+    });
   });
 });
 

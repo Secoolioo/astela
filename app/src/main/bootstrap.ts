@@ -1119,17 +1119,26 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     SearchUrlTemplate.key,
     SearchEnginesSetting.key,
   ]);
-  // Another background, or a reset, takes the copy of an image that is no longer needed, but
-  // not while the settings file stays unread, as it may name the image and the change is not
-  // saved.
+  // Another background, or a reset, takes the copy of an image that is no longer needed once
+  // its save is written, as the settings file names the image until then: never when the save
+  // fails, nor while the file stays unread and nothing is saved. A background chosen before
+  // that write has finished takes the copies after its own.
   const newTabImage = (): string | undefined => {
     const background = settings.get(NewTabBackgroundSetting);
     return background.kind === 'image' ? background.file : undefined;
   };
+  let backgrounds = 0;
   settings.onDidChange(({ keys }) => {
-    if (!keys.includes(NewTabBackgroundSetting.key) || store.kept) return;
-    void import('./profile-modes.ts').then(({ pruneNewTabImages }) =>
-      pruneNewTabImages(newTabFolder, newTabImage()),
+    if (!keys.includes(NewTabBackgroundSetting.key)) return;
+    const background = ++backgrounds;
+    void Promise.all([
+      import('./profile-modes.ts'),
+      // The change is saved right after its listeners have run.
+      Promise.resolve().then(() => store.written()),
+    ]).then(([{ pruneNewTabImages }, written]) =>
+      written && background === backgrounds
+        ? pruneNewTabImages(newTabFolder, newTabImage())
+        : undefined,
     );
   });
   settings.onDidChange(({ keys }) => {

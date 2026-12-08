@@ -800,3 +800,43 @@ test('keeps the background images while the settings file cannot be read, as it 
     removeAfterExit(profile);
   }
 });
+
+test('keeps the background image that the settings file names when saving another one fails', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'e2e-profile-'));
+  const data = join(profile, 'data');
+  const background = { kind: 'image', file: 'background-0123456789abcdef.png' };
+  mkdirSync(join(data, 'newtab'), { recursive: true });
+  writeFileSync(join(data, 'newtab', background.file), 'image');
+  const browser = await launch([], { profile, settings: { 'newtab.background': background } });
+  try {
+    // A folder in the place of the temporary file of the browser's saves makes them fail, as a
+    // settings file that is read-only or that another program holds makes them fail on Windows.
+    const pid = await browser.main.evaluate(() => process.pid);
+    mkdirSync(join(data, `settings.json.${String(pid)}.tmp`));
+    const chosen = fileURLToPath(new URL('./fixtures/image.png', import.meta.url));
+    await browser.main.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [file] });
+    }, chosen);
+    await go(browser, 'app://settings');
+    const settings = await waitForPage(browser, (url) => url.startsWith('app://settings'));
+    expect(
+      await settings.evaluate(() => window.bridge.invoke('settings.chooseNewTabImage', {})),
+    ).toEqual({ chosen: true });
+    await expect
+      .poll(() => readFileSync(join(data, 'logs', 'main.log'), 'utf8'))
+      .toContain('Saving settings failed');
+  } finally {
+    await browser.close({ keepProfile: true });
+  }
+  try {
+    // The file still names the image, which stays beside the one chosen.
+    expect(JSON.parse(readFileSync(join(data, 'settings.json'), 'utf8'))).toMatchObject({
+      user: { 'newtab.background': background },
+    });
+    const images = readdirSync(join(data, 'newtab'));
+    expect(images).toContain(background.file);
+    expect(images).toHaveLength(2);
+  } finally {
+    removeAfterExit(profile);
+  }
+});

@@ -123,6 +123,19 @@ export class JsonFileSettingsStore implements SettingsStore, Disposable {
     return this.writing;
   }
 
+  /**
+   * Waits until the pending change is written, for what may go only once the file no longer
+   * names it, such as a background image of the new tab page.
+   * @returns Whether the write succeeded; `false` at once when no change is pending, as when the
+   *   file stays unread and nothing is saved over it.
+   */
+  written(): Promise<boolean> {
+    if (this.pending === undefined) return Promise.resolve(false);
+    return new Promise((resolve) =>
+      this.waiters.push({ resolve: () => resolve(true), reject: () => resolve(false) }),
+    );
+  }
+
   /** Cancels a scheduled write without writing it. Call {@link JsonFileSettingsStore.flush} first. */
   dispose(): void {
     this.timer?.dispose();
