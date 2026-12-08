@@ -786,7 +786,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 - Restart needed: no
 - Setting: none
 
-With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Private windows that are open when `1` applies stay, as in Chrome, but open no others: what their pages open goes into tabs of them. Chrome's `2`, which makes every window private, is not supported and not valid.
+With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Private windows that are open when `1` applies stay, as in Chrome, but open no others: what their pages open goes into tabs of them, and a private popup whose private window has closed opens nothing. Chrome's `2`, which makes every window private, is not supported and not valid.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 

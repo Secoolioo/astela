@@ -147,7 +147,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   PrivateModeAvailability: {
     summary: '`1` keeps people from opening private windows; `0` allows them.',
     details:
-      "With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Private windows that are open when `1` applies stay, as in Chrome, but open no others: what their pages open goes into tabs of them. Chrome's `2`, which makes every window private, is not supported and not valid.",
+      "With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Private windows that are open when `1` applies stay, as in Chrome, but open no others: what their pages open goes into tabs of them, and a private popup whose private window has closed opens nothing. Chrome's `2`, which makes every window private, is not supported and not valid.",
   },
   PromptForDownloadLocation: {
     summary: 'Whether the browser asks where to save each download.',
