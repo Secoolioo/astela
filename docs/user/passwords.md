@@ -1,20 +1,41 @@
 # Passwords
 
-> **Status:** the vault and its management on the settings page are available from 0.1.0-beta.8. Filling in sign-in forms and the question to save a password after signing in follow in a later version.
+> **Status:** the vault, its management on the settings page, the question to save a password after signing in and the saved passwords in sign-in forms are available from 0.1.0-beta.8.
 
-Astela keeps your saved passwords in a vault on your computer. Open [Settings](settings.md) → **Passwords** to see them.
+Astela keeps your saved passwords in a vault on your computer. After you sign in on a site, it offers to save the password, and when you sign in there again, it fills in the saved one once you choose it. Open [Settings](settings.md) → **Passwords** to see them.
 
 ## How they are protected
 
 - Each saved password is encrypted on its own, with AES-256-GCM, before it is written to the file `vault.db` in your profile. The site, user name, password and note are all inside the encrypted data; the file holds no text that anyone could read.
-- The key for this encryption is protected by the key store of your system: the keychain on macOS, the data protection of Windows (DPAPI), and the keyring of your desktop on Linux (GNOME Keyring or KDE Wallet). Astela opens passwords only inside the browser, when you ask to see, copy or edit one.
-- Private windows never change the vault.
+- The key for this encryption is protected by the key store of your system: the keychain on macOS, the data protection of Windows (DPAPI), and the keyring of your desktop on Linux (GNOME Keyring or KDE Wallet). Astela opens passwords only inside the browser, when you ask to see, copy, edit or fill in one.
+- Private windows never change the vault: they fill in saved passwords, but never ask to save one.
 - On Windows, other programs that run as you can ask the system for the key as well; as in other browsers, the protection is against other users of the computer and against anyone who copies the file.
 - Astela does not ask for the password of your account on the computer before it shows, copies or exports a password, so anyone who uses your computer while you are signed in can read them. Lock the computer when you leave it.
 
 ### Linux without a keyring
 
 If your desktop has no keyring, or the one it has is not used, Astela does not save passwords, because the only key it could use would not protect them. The Passwords section says so. Unlock the keyring of your desktop, or install one, such as GNOME Keyring or KDE Wallet, and restart Astela. There is no master password in this version; it may come later.
+
+## Saving a password
+
+When you sign in on a site with a password that you typed, Astela asks over the page: **Save the password for** the site? The question shows the user name, which you can change, and hides the password. **Save** keeps both in the vault; **Not now** closes the question, saves nothing and asks again at your next sign-in. If Astela has saved a password for that site and user name and you signed in with another one, it asks **Update the password for** the site? instead, and **Update** replaces the saved password.
+
+Astela asks once the page leaves after you sent the form, pressed Enter in it or clicked one of its buttons, or when the password field goes away within ten seconds, as on pages that sign you in without leaving. It does not check whether the sign-in worked, so if you mistyped, choose **Not now**. Astela asks nothing:
+
+- in a private window,
+- while **Offer to save passwords** is off, or your organization turned it off,
+- when you signed in with the password that Astela has saved for that site and user name,
+- without a key store on Linux (see above),
+- for a sign-in form in a frame of another site than the page,
+- while the tab of the form is not the one that the window shows, or another question shows.
+
+There is no **Never for this site** yet.
+
+## Signing in with a saved password
+
+Astela never fills in a form by itself when a page opens. Click into the user name or the password field of a sign-in form, or press the Down arrow key there, and a list below the field shows the user names that you saved for exactly this site: the same `https` or `http`, host and port, so a password saved for `https://example.com` is not offered on `http://example.com` or on `https://www.example.com`. Click a user name, or choose it with the arrow keys and Enter, and Astela fills in the user name and the password. Escape closes the list, and so does a click elsewhere or a scroll of the page. The list holds user names only, the most recently used first.
+
+A sign-in form in a frame of a page gets the list only when the frame and the whole page around it belong to the same site; a frame of another site gets nothing, even when you saved a password for its site.
 
 ## The list
 
@@ -27,7 +48,7 @@ The list shows the saved passwords by site. Type in the search field to find the
 
 ## Offer to save passwords
 
-**Offer to save passwords** is on by default. It is what the question to save a password after signing in will use. When it is off, the passwords that you saved stay in the list.
+**Offer to save passwords** is on by default. When it is on, Astela asks after you sign in whether to save the password, as described above. When it is off, Astela asks nothing, the passwords that you saved stay in the list, and sign-in forms still offer them.
 
 Your organization can turn the offer off with the policy `PasswordManagerEnabled`. Then the setting is locked off, no new passwords are saved and none can be imported, and the saved ones stay in the list, where you can still show, copy, edit, export and delete them.
 
