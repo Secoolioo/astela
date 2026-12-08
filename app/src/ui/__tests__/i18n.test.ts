@@ -30,6 +30,13 @@ describe('i18n', () => {
     expect(unknown.t('shell.back')).toBe('Back');
   });
 
+  it('words a count so that it reads right for one and for more', () => {
+    // The catalogs have no plural forms: in German, a count follows a colon.
+    expect(new Translator('de').t('shell.downloadsActive', { count: '1' })).toBe(
+      'Laufende Downloads: 1',
+    );
+  });
+
   it('keeps to one German word for each thing, in the pages and in the menus', () => {
     const german: Record<string, string> = { ...de, ...mainDe };
     // The toolbar is the Symbolleiste, as in the other browsers in German.

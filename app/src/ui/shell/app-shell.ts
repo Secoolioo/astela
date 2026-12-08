@@ -561,6 +561,21 @@ export class AppShell extends LitElement {
     .tab[aria-selected='true'] {
       color: var(--text-1);
     }
+    /* Forced colors take the surfaces away: the active tab shows in the colors of a selection. */
+    @media (forced-colors: active) {
+      .indicator,
+      .tabs[data-dragging] .tab[aria-selected='true'] {
+        background: Highlight;
+        forced-color-adjust: none;
+      }
+      .tab[aria-selected='true'] {
+        color: HighlightText;
+        forced-color-adjust: none;
+      }
+      .tab[aria-selected='true']:focus-visible {
+        outline-color: HighlightText;
+      }
+    }
     /* Narrow tabs show their icon only; the active one shows its close button instead. */
     @container (max-width: 72px) {
       .tab .title,
