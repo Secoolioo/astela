@@ -277,17 +277,18 @@ test('leaves out the command that turns hiding the toolbar on or off while a pol
   }
 });
 
-test('saves an image from its menu into the folder that a policy sets, without asking', async () => {
+test('saves into the folder that a policy sets without asking, also where the setting asks', async () => {
   // A test may change the policies of the system only on a CI runner, which is thrown away.
   test.skip(process.env['CI'] === undefined, 'Changes the policies of the system');
   const server = new FixtureServer();
   await server.start();
   const folder = mkdtempSync(join(tmpdir(), 'managed-downloads-'));
   const file = `/etc/${brand.slug}/policies/managed/e2e-downloads.json`;
-  // As Chrome does, a folder that an organization sets holds also what people save as.
-  const policies = { DownloadDirectory: folder, PromptForDownloadLocation: false };
+  // As Chrome does, a folder that an organization sets holds every download, also what
+  // people save as and where the setting asks for each file.
+  const policies = { DownloadDirectory: folder };
   setPolicies(policies, file);
-  const browser = await launch();
+  const browser = await launch([], { settings: { 'downloads.ask': true } });
   try {
     await recordMenus(browser);
     await browser.main.evaluate(({ dialog }) => {
@@ -314,6 +315,14 @@ test('saves an image from its menu into the folder that a policy sets, without a
     expect(
       await browser.main.evaluate(() => (globalThis as { askedWhere?: boolean }).askedWhere),
     ).toBeUndefined();
+    // The settings show the question off, as the organization's.
+    const settings = await openSetting(browser, 'downloads.ask');
+    const ask = settings.getByRole('switch', { name: 'Ask where to save each file' });
+    await expect(ask).not.toBeChecked();
+    await expect(ask).toBeDisabled();
+    await expect(settings.locator('.row').filter({ has: ask })).toContainText(
+      'Managed by your organization',
+    );
   } finally {
     removePolicies(policies, file);
     await browser.close();

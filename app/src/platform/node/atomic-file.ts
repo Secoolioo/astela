@@ -1,5 +1,5 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, writeSync } from 'node:fs';
-import { open, rename, mkdir } from 'node:fs/promises';
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
@@ -16,7 +16,8 @@ export const privateFolderMode = 0o700;
  * Writes a file so that readers see either the old or the new content, never a partial
  * file: the data goes to a temporary file, is flushed to disk and then renamed over the
  * target. The new file has the mode, also when an older one had another; a folder that it
- * makes is the user's alone.
+ * makes is the user's alone. A write that fails takes its temporary file away again; one that
+ * a crash cut short leaves it for the next start (`removeLeftTemporaryFiles`).
  * @param path - Target file.
  * @param data - New content.
  * @param mode - The mode of the file before the umask: by default only the user may read it;
@@ -29,14 +30,19 @@ export async function writeFileAtomic(
 ): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: privateFolderMode });
   const temp = `${path}.${process.pid}.tmp`;
-  const handle = await open(temp, 'w', mode);
   try {
-    await handle.writeFile(data);
-    await handle.sync();
-  } finally {
-    await handle.close();
+    const handle = await open(temp, 'w', mode);
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(temp, path);
+  } catch (error: unknown) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
   }
-  await rename(temp, path);
 }
 
 /**
@@ -53,12 +59,21 @@ export function writeFileAtomicSync(
 ): void {
   mkdirSync(dirname(path), { recursive: true, mode: privateFolderMode });
   const temp = `${path}.${process.pid}.tmp`;
-  const fd = openSync(temp, 'w', mode);
   try {
-    writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    const fd = openSync(temp, 'w', mode);
+    try {
+      writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, path);
+  } catch (error: unknown) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // A temporary file that another program holds goes at the next start.
+    }
+    throw error;
   }
-  renameSync(temp, path);
 }
