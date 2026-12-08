@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Changes how [ADR 0004](0004-typescript-toolchain-and-build.md) builds the main process; the budget of [ADR 0017](0017-performance-budgets-in-ci.md) stays.
+Accepted. Changes how [ADR 0004](0004-typescript-toolchain-and-build.md) builds the main process; the budget of [ADR 0017](0017-performance-budgets-in-ci.md) stays. Amended by [ADR 0074](0074-short-names-in-chunks-of-dependencies.md): the chunks that hold only dependencies get short names.
 
 ## Date
 

@@ -22,16 +22,18 @@ const comments = { legal: true, annotation: false, jsdoc: false };
 
 /**
  * Minifies the chunks of the main process, whose start-up path is read before the first
- * window (ADR 0045). The names of functions and classes stay, so stack traces still name
- * them, and so do the licence notices of the dependencies, which their licences, such as the
- * MPL-2.0 of the content blocker's engine, require.
+ * window (ADR 0045). The names of Astela's functions and classes stay, so stack traces still
+ * name them; a chunk that holds only dependencies, such as valibot's, which every start reads,
+ * gets short names (ADR 0074). The licence notices of the dependencies stay, which their
+ * licences, such as the MPL-2.0 of the content blocker's engine, require.
  */
 const minifyMain: Plugin = {
   name: 'minify-main',
   generateBundle(_options, bundle) {
-    const keepNames = { function: true, class: true };
     for (const chunk of Object.values(bundle)) {
       if (chunk.type !== 'chunk') continue;
+      const ours = chunk.moduleIds.some((id) => !id.includes('/node_modules/'));
+      const keepNames = { function: ours, class: ours };
       chunk.code = minifySync(chunk.fileName, chunk.code, {
         module: true,
         compress: { keepNames },
