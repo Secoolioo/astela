@@ -544,6 +544,16 @@ test('scales the controls with the density, and the text with the text size and 
   const density = page.getByRole('radiogroup', { name: 'Density' });
   await density.getByRole('radio', { name: 'Compact' }).check();
   await expect.poll(height).toBe('32px');
+  // A long name of a section wraps inside its button, also at the compact density.
+  const overflowing = (): Promise<string[]> =>
+    page
+      .locator('nav button')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.scrollHeight > button.clientHeight)
+          .map((button) => button.textContent),
+      );
+  expect(await overflowing()).toEqual([]);
   await density.getByRole('radio', { name: 'Comfortable' }).check();
   await expect.poll(height).toBe('44px');
   const body = (property: 'fontSize' | 'fontFamily') => () =>
