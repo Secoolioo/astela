@@ -272,7 +272,10 @@ function plutilArgs(path: string): string[] {
 
 /**
  * Reads JSON files from `<dir>/managed` (mandatory) and `<dir>/recommended`. Files are
- * applied in alphabetical order; a later file overrides an earlier one.
+ * applied in alphabetical order; a later file overrides an earlier one, policy by policy. As in
+ * Chrome, a file that cannot be read adds nothing to its folder, so an earlier file that sets the
+ * same policy applies; the policy service keeps the values that the file had before only for the
+ * policies that no other file of the folder sets.
  */
 export class LinuxJsonPolicyProvider implements PolicyProvider {
   readonly name = 'linux-json';
@@ -310,28 +313,74 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
       for (const file of (names ?? []).filter((f) => f.endsWith('.json')).toSorted()) {
         const path = posix.join(dir, file);
         const bytes = this.io.readFile(path);
-        if (bytes === undefined) {
-          errors.push({ source: path, message: 'The file could not be read', unread: true });
+        const policies = bytes === undefined ? 'The file could not be read' : policyFile(bytes);
+        if (typeof policies === 'string') {
+          errors.push({ source: path, message: policies, unread: true });
           continue;
         }
-        const text = new TextDecoder().decode(bytes);
-        try {
-          const parsed: unknown = JSON.parse(text);
-          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-            errors.push({ source: path, message: 'Expected a JSON object', unread: true });
-            continue;
-          }
-          for (const [name, value] of Object.entries(parsed)) {
-            merged.set(name, { name, value, level, scope: 'machine', source: path });
-          }
-        } catch (error) {
-          errors.push({ source: path, message: invalidJson(error, text), unread: true });
+        for (const [name, value] of Object.entries(policies)) {
+          merged.set(name, { name, value, level, scope: 'machine', source: path });
         }
       }
-      values.push(...merged.values());
+      // One by one: as the arguments of one call, the values of a file with a few hundred
+      // thousand policies, such as an export placed in the folder by mistake, overflow the stack.
+      for (const value of merged.values()) values.push(value);
     }
     return { values, errors };
   }
+}
+
+/** The most levels of arrays and objects that Chrome reads in a policy file, its object included. */
+const deepestLevel = 200;
+
+/**
+ * The policies of a Linux policy file, or the reason why the file cannot be read: text that is
+ * not UTF-8, no valid JSON or no JSON object, or that nests arrays and objects more than 200
+ * levels deep, as Chrome reads no such file either. A byte order mark is skipped, as in Chrome.
+ * Nothing that a file holds throws, so that no file stops the start of the browser.
+ * @param bytes - What the file holds.
+ * @returns The JSON object of the file, or the reason why it cannot be read.
+ */
+function policyFile(bytes: Uint8Array): object | string {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (error) {
+    // Text longer than the longest string of V8, about 512 MiB, cannot be decoded either.
+    return error instanceof TypeError ? 'The file is not UTF-8' : 'The file is too large to read';
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return invalidJson(error, text);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return 'Expected a JSON object';
+  }
+  // The policy service compares and stores the values with a call for each of their levels.
+  return nestsDeeper(parsed, deepestLevel)
+    ? `The JSON is nested more than ${deepestLevel} levels deep`
+    : parsed;
+}
+
+/**
+ * Whether a JSON value nests arrays and objects more levels deep than allowed, counted with a
+ * list instead of a call for each level, which a value nested deeply enough would overflow.
+ * @param value - The value, which is the first level.
+ * @param levels - The most levels allowed.
+ */
+function nestsDeeper(value: object, levels: number): boolean {
+  const open: [object, number][] = [[value, 1]];
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    const [item, level] = next;
+    if (level > levels) return true;
+    const inner: unknown[] = Object.values(item);
+    for (const child of inner) {
+      if (typeof child === 'object' && child !== null) open.push([child, level + 1]);
+    }
+  }
+  return false;
 }
 
 /**

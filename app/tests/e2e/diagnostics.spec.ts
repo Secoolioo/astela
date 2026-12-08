@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { launch, waitForPage, type Browser } from './harness.ts';
+import { launch, shellState, waitForPage, type Browser } from './harness.ts';
 import { MachinePolicies } from './machine-policies.ts';
 
 const brand = JSON.parse(readFileSync(new URL('../../../brand.json', import.meta.url), 'utf8')) as {
@@ -15,7 +15,11 @@ const recommendedFolder = `/etc/${brand.slug}/policies/recommended`;
 const secret = 'e2e-secret-servers.example.com';
 
 /** Runs a command as the administrator, who may change policies of the system. */
-function asAdministrator(command: string, args: readonly string[], input?: string): void {
+function asAdministrator(
+  command: string,
+  args: readonly string[],
+  input?: string | Uint8Array,
+): void {
   const root = process.getuid?.() === 0;
   execFileSync(root ? command : 'sudo', root ? [...args] : ['-n', command, ...args], {
     input,
@@ -116,11 +120,21 @@ test.describe('policies of a Linux policy file', () => {
 
   const managed = new MachinePolicies('e2e-diag-managed');
   const invalid = `${managedFolder}/e2e-diag-invalid.json`;
+  const deep = `${managedFolder}/e2e-diag-deep.json`;
+  const latin1 = `${managedFolder}/e2e-diag-latin1.json`;
+  const exported = `${managedFolder}/e2e-diag-export.json`;
   const madeRecommended = !existsSync(recommendedFolder);
 
   test.afterEach(() => {
     try {
-      asAdministrator('rm', ['-f', invalid, `${recommendedFolder}/e2e-diag-recommended.json`]);
+      asAdministrator('rm', [
+        '-f',
+        invalid,
+        deep,
+        latin1,
+        exported,
+        `${recommendedFolder}/e2e-diag-recommended.json`,
+      ]);
       if (madeRecommended) asAdministrator('rmdir', [recommendedFolder]);
     } catch {
       // Another file keeps the folder.
@@ -184,6 +198,50 @@ test.describe('policies of a Linux policy file', () => {
         page.getByRole('heading', { name: 'Sources that could not be read' }),
       ).toHaveCount(0);
       await expect(page.getByText('The policies were read again.')).toBeVisible();
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('starts with policy files that it cannot read, lists them with the reason and applies the others', async () => {
+    managed.set({ ShowHomeButton: true });
+    // Nested deeper than the browser compares and stores values, and saved as Latin-1.
+    asAdministrator(
+      'tee',
+      [deep],
+      `{ "URLBlocklist": ${'['.repeat(9_999)}${']'.repeat(9_999)} }\n`,
+    );
+    asAdministrator(
+      'tee',
+      [latin1],
+      Buffer.from('{ "HomepageLocation": "https://straße.example/" }\n', 'latin1'),
+    );
+    const browser = await launch();
+    try {
+      const page = await openDiagnostics(browser);
+      await expect(page.getByRole('row', { name: /^ShowHomeButton / }).first()).toContainText(
+        'Applied',
+      );
+      await expect(page.getByRole('row', { name: new RegExp(deep) })).toContainText(
+        'The JSON is nested more than 200 levels deep',
+      );
+      await expect(page.getByRole('row', { name: new RegExp(latin1) })).toContainText(
+        'The file is not UTF-8',
+      );
+      await expect(page.getByRole('row', { name: /^HomepageLocation / })).toHaveCount(0);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('starts with a policy file of more policies than a call takes arguments, and applies the others', async () => {
+    managed.set({ BookmarkBarEnabled: true });
+    // A data export placed in the folder by mistake.
+    const keys = Array.from({ length: 300_000 }, (_, i) => `"Unknown${i}": ${i}`);
+    asAdministrator('tee', [exported], `{ ${keys.join(', ')} }\n`);
+    const browser = await launch();
+    try {
+      await expect.poll(async () => (await shellState(browser.shell)).bookmarksBar).not.toBe(null);
     } finally {
       await browser.close();
     }

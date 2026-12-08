@@ -166,15 +166,14 @@ export class PolicyService implements Disposable {
   }
 
   private merge(results: readonly PolicyReadResult[]): readonly string[] {
-    const values: RawPolicyValue[] = [];
-    const errors: PolicyReadError[] = [];
-    for (const result of results) {
-      values.push(...result.values);
-      errors.push(...result.errors);
-    }
+    // Not as the arguments of a call, which a source with a few hundred thousand values, such as
+    // an export placed in a policy folder by mistake, would overflow.
+    const values = results.flatMap((result) => result.values);
+    const errors = results.flatMap((result) => result.errors);
     // A source that could not be read keeps the values that it had: those of the last read or,
     // before the first read since the start, those of the cache, which survive a restart. A
-    // value that a source read now takes the place of a kept one.
+    // value that a source read now takes the place of a kept one, also a value of an earlier file
+    // of the same Linux folder, as Chrome reads the folder without the file that it cannot read.
     const unread = errors.filter((error) => error.unread === true).map((error) => error.source);
     const before =
       unread.length === 0 ? [] : (this.lastRead ?? this.cacheable(this.cache?.read() ?? []));

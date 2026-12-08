@@ -1,7 +1,17 @@
 import { mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { boolean, string } from 'valibot';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DeveloperToolsAvailability } from '../../domain/page-tools/page-tools.ts';
+import { definePolicy } from '../../domain/policy/policy.ts';
+import { PolicyLog } from '../../domain/policy/policy-log.ts';
+import { PolicyService } from '../../domain/policy/policy-service.ts';
+import { PrivateModeAvailability } from '../../domain/windows/private-windows.ts';
+import { RingBufferLogSink, SinkLogger } from '../../kernel/logging/logger.ts';
+import { ManualClock } from '../../kernel/time/clock.ts';
+import { brand } from '../../shared/brand.ts';
+import { createPolicyProviders } from '../policy/platform-providers.ts';
 import { PlistError, parsePlist } from '../policy/plist.ts';
 import { JsonFilePolicyCache } from '../policy/policy-cache.ts';
 import {
@@ -179,6 +189,56 @@ const encodeUtf16 = (text: string): Uint8Array => {
   }
   return bytes;
 };
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/**
+ * A JSON object with this many policies that no browser knows, such as a data export placed in a
+ * policy folder by mistake.
+ */
+const manyPolicies = (count: number): string =>
+  `{${Array.from({ length: count }, (_, i) => `"Unknown${i}": ${i}`).join(', ')}}`;
+
+/** A JSON object with a policy whose arrays nest so that the file has this many levels. */
+const nested = (levels: number): string =>
+  `{"URLBlocklist": ${'['.repeat(levels - 1)}${']'.repeat(levels - 1)}}`;
+
+/** A log that keeps its records in memory. */
+const testLogger = (): SinkLogger =>
+  new SinkLogger(new RingBufferLogSink(), new ManualClock(), { scope: 'test' });
+
+/** Policies of settings, which may be recommended, as the browser defines them. */
+const ShowHomeButton = definePolicy({
+  name: 'ShowHomeButton',
+  schema: boolean(),
+  recommended: true,
+});
+const HomepageLocation = definePolicy({
+  name: 'HomepageLocation',
+  schema: string(),
+  recommended: true,
+});
+
+/**
+ * Makes the decoding of these bytes fail as it does for a file longer than the longest string of
+ * V8, about 512 MiB, which a file can be. The test configuration undoes it after the test.
+ */
+function tooLongToDecode(bytes: Uint8Array): void {
+  // oxlint-disable-next-line typescript/unbound-method -- called below with the decoder as this
+  const decode = TextDecoder.prototype.decode;
+  vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(function (
+    this: InstanceType<typeof TextDecoder>,
+    input,
+    options,
+  ) {
+    if (input === bytes) {
+      throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), {
+        code: 'ERR_STRING_TOO_LONG',
+      });
+    }
+    return decode.call(this, input, options);
+  });
+}
 
 describe('WindowsRegistryPolicyProvider', () => {
   it('exports both hives, decodes UTF-16 and cleans up', async () => {
@@ -383,6 +443,87 @@ describe('LinuxJsonPolicyProvider', () => {
     expect(values.map(({ name, value }) => [name, value])).toEqual([['ShowHomeButton', true]]);
   });
 
+  it('reads a file with more policies than a call takes arguments', async () => {
+    const io = new FakeIo();
+    io.files.set('/p/managed/a.json', utf8('{"ShowHomeButton": true}'));
+    io.files.set('/p/managed/b.json', utf8(manyPolicies(300_000)));
+    const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    expect(errors).toEqual([]);
+    expect(values).toHaveLength(300_001);
+    expect(values[0]).toMatchObject({ name: 'ShowHomeButton', value: true });
+    expect(values.at(-1)).toMatchObject({ name: 'Unknown299999', source: '/p/managed/b.json' });
+  });
+
+  it('reports a file that is not UTF-8 or too long to decode, as Chrome does, and skips a byte order mark', async () => {
+    const io = new FakeIo();
+    // Saved as Latin-1, so its ß is no UTF-8.
+    io.files.set(
+      '/p/managed/a.json',
+      Buffer.from('{"HomepageLocation": "https://straße.example/"}', 'latin1'),
+    );
+    io.files.set('/p/managed/b.json', utf8('﻿{"ShowHomeButton": true}'));
+    const huge = utf8('{}');
+    io.files.set('/p/managed/c.json', huge);
+    tooLongToDecode(huge);
+    const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    expect(errors).toEqual([
+      { source: '/p/managed/a.json', message: 'The file is not UTF-8', unread: true },
+      { source: '/p/managed/c.json', message: 'The file is too large to read', unread: true },
+    ]);
+    expect(values.map(({ name, value }) => [name, value])).toEqual([['ShowHomeButton', true]]);
+  });
+
+  it('reports a file that nests arrays and objects more than 200 levels deep, as Chrome does', async () => {
+    const io = new FakeIo();
+    io.files.set('/p/managed/a.json', utf8(nested(200)));
+    io.files.set('/p/managed/b.json', utf8(nested(201)));
+    // Deeper than the code that compares and stores the values can follow.
+    io.files.set('/p/recommended/c.json', utf8(nested(10_000)));
+    io.files.set('/p/recommended/d.json', utf8('{"ShowHomeButton": true}'));
+    const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
+    const tooDeep = 'The JSON is nested more than 200 levels deep';
+    expect(errors).toEqual([
+      { source: '/p/managed/b.json', message: tooDeep, unread: true },
+      { source: '/p/recommended/c.json', message: tooDeep, unread: true },
+    ]);
+    expect(values.map(({ name, source }) => [name, source])).toEqual([
+      ['URLBlocklist', '/p/managed/a.json'],
+      ['ShowHomeButton', '/p/recommended/d.json'],
+    ]);
+  });
+
+  it('applies an earlier file of a folder while a later one cannot be read, as Chrome does, and keeps what only the later one set', async () => {
+    const io = new FakeIo();
+    io.files.set('/p/managed/00-base.json', utf8('{"DeveloperToolsAvailability": 1}'));
+    const lockdown = '{"DeveloperToolsAvailability": 2, "PrivateModeAvailability": 1';
+    io.files.set('/p/managed/50-lockdown.json', utf8(`${lockdown}}`));
+    const policies = new PolicyService(
+      [DeveloperToolsAvailability, PrivateModeAvailability],
+      [new LinuxJsonPolicyProvider(io, '/p')],
+      new PolicyLog(testLogger()),
+    );
+    await policies.refresh();
+    expect(policies.mandatoryValue(DeveloperToolsAvailability)).toBe(2);
+    // The later file is cut off as it is copied. Chrome skips it, so the value of the earlier
+    // file applies; the policy that no other file sets keeps the value from before.
+    io.files.set('/p/managed/50-lockdown.json', utf8(lockdown));
+    await policies.refresh();
+    expect(policies.readErrors().map(({ source }) => source)).toEqual([
+      '/p/managed/50-lockdown.json',
+    ]);
+    expect(policies.mandatoryValue(DeveloperToolsAvailability)).toBe(1);
+    expect(policies.mandatoryValue(PrivateModeAvailability)).toBe(1);
+    expect(policies.statuses().map(({ name, source }) => [name, source])).toEqual([
+      ['DeveloperToolsAvailability', '/p/managed/00-base.json'],
+      ['PrivateModeAvailability', '/p/managed/50-lockdown.json'],
+    ]);
+    // Read again, the later file wins once more.
+    io.files.set('/p/managed/50-lockdown.json', utf8(`${lockdown}}`));
+    await policies.refresh();
+    expect(policies.mandatoryValue(DeveloperToolsAvailability)).toBe(2);
+    policies.dispose();
+  });
+
   it('reports a folder that exists but cannot be read, and counts a missing one as empty', async () => {
     const io = new FakeIo();
     io.unreadable.add('/p/managed');
@@ -390,6 +531,51 @@ describe('LinuxJsonPolicyProvider', () => {
       values: [],
       errors: [{ source: '/p/managed', message: 'The folder could not be read', unread: true }],
     });
+  });
+});
+
+describe('the read of the policies while the browser starts', () => {
+  it('reports the policy files that it cannot read instead of failing, and applies the others', async () => {
+    const io = new FakeIo();
+    const folder = `/etc/${brand.slug}/policies`;
+    io.files.set(`${folder}/managed/10-site.json`, utf8('{"DeveloperToolsAvailability": 2}'));
+    // An export placed in the folder by mistake, with more policies than a call takes arguments.
+    io.files.set(`${folder}/managed/20-export.json`, utf8(manyPolicies(300_000)));
+    // Deeper than the comparison of the values can follow.
+    io.files.set(`${folder}/managed/30-deep.json`, utf8(nested(10_000)));
+    const huge = utf8('{}');
+    io.files.set(`${folder}/managed/40-huge.json`, huge);
+    tooLongToDecode(huge);
+    io.files.set(
+      `${folder}/recommended/a.json`,
+      Buffer.from('{"HomepageLocation": "https://straße.example/"}', 'latin1'),
+    );
+    io.files.set(`${folder}/recommended/b.json`, utf8('{"ShowHomeButton": true}'));
+    // As `bootstrap.ts` reads them before the first window.
+    const policies = new PolicyService(
+      [DeveloperToolsAvailability, ShowHomeButton, HomepageLocation],
+      createPolicyProviders(brand, 'linux', io),
+      new PolicyLog(testLogger()),
+    );
+    await policies.refresh();
+    expect(policies.mandatoryValue(DeveloperToolsAvailability)).toBe(2);
+    expect(policies.getRecommended('ShowHomeButton')?.value).toBe(true);
+    expect(policies.getRecommended('HomepageLocation')).toBeUndefined();
+    expect(policies.readErrors()).toEqual([
+      {
+        source: `${folder}/managed/30-deep.json`,
+        message: 'The JSON is nested more than 200 levels deep',
+        unread: true,
+      },
+      {
+        source: `${folder}/managed/40-huge.json`,
+        message: 'The file is too large to read',
+        unread: true,
+      },
+      { source: `${folder}/recommended/a.json`, message: 'The file is not UTF-8', unread: true },
+    ]);
+    expect(policies.statuses().filter(({ state }) => state === 'unknown')).toHaveLength(300_000);
+    policies.dispose();
   });
 });
 

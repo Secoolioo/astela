@@ -338,6 +338,24 @@ describe('PolicyService', () => {
     policies.dispose();
   });
 
+  it('applies a read with more values and errors than a call takes arguments', async () => {
+    const { policies, provider } = service();
+    // Such as a data export placed in a policy folder by mistake.
+    const unknown = Array.from({ length: 300_000 }, (_, i) => value(`Unknown${i}`, i));
+    provider.result = {
+      values: [value('UpdatePolicy', 2), ...unknown],
+      errors: Array.from({ length: 300_000 }, (_, i) => ({
+        source: 'machine:mandatory',
+        message: `Value Unknown${i} has an unsupported registry type`,
+      })),
+    };
+    await policies.refresh();
+    expect(policies.getMandatory('UpdatePolicy')?.value).toBe(2);
+    expect(policies.statuses()).toHaveLength(300_001);
+    expect(policies.readErrors()).toHaveLength(300_000);
+    policies.dispose();
+  });
+
   it('applies cached values until a fresh read is done', async () => {
     const write = vi.fn();
     const cache: PolicyCache = { read: () => [value('UpdatePolicy', 0)], write };
