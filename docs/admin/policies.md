@@ -586,7 +586,7 @@ The folder where downloads are saved; empty for the downloads folder of the syst
 - Restart needed: no
 - Setting: `downloads.folder`
 
-The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`).
+The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`). As a mandatory policy, the folder holds every download, as in Chrome: the browser does not ask where to save, also where `PromptForDownloadLocation` or the setting asks.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -818,6 +818,8 @@ Whether the browser asks where to save each download.
 - Sensitive: no
 - Restart needed: no
 - Setting: `downloads.ask`
+
+A mandatory `DownloadDirectory` turns the question off, as in Chrome.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 

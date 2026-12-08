@@ -46,6 +46,19 @@ describe('atomic writes', () => {
     expect(readdirSync(join(dir, 'b')).toSorted()).toEqual(['y.json', 'z.txt']);
   });
 
+  it('takes its temporary file away when the write fails', async () => {
+    const dir = tempDir();
+    // A folder in the place of the file cannot be replaced by it.
+    mkdirSync(join(dir, 'a', 'x.json'), { recursive: true });
+    mkdirSync(join(dir, 'b', 'y.json'), { recursive: true });
+    await expect(writeFileAtomic(join(dir, 'a', 'x.json'), '{}')).rejects.toThrow(/x\.json/);
+    expect(() => writeFileAtomicSync(join(dir, 'b', 'y.json'), '{}')).toThrow(/y\.json/);
+    expect([readdirSync(join(dir, 'a')), readdirSync(join(dir, 'b'))]).toEqual([
+      ['x.json'],
+      ['y.json'],
+    ]);
+  });
+
   it.runIf(posix)('lets only the user read the files and the folders it makes', async () => {
     const dir = tempDir();
     await writeFileAtomic(join(dir, 'a', 'x.json'), '{}');

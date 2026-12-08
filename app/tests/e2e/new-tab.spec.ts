@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FixtureServer,
@@ -288,4 +290,12 @@ test('paints the background of the settings: a color and an image', async () => 
     return [response.status, response.headers.get('content-type')];
   });
   expect(loaded).toEqual([200, 'image/png']);
+  // Back in the settings, another kind of background takes the copy of the image from the
+  // profile.
+  const folder = join(browser.profile, 'data', 'newtab');
+  expect(readdirSync(folder)).toHaveLength(1);
+  await pressNative(browser, 'W', ['primary']);
+  await settings.getByRole('radio', { name: 'Color', exact: true }).click();
+  await expect(settings.getByRole('radio', { name: 'Color', exact: true })).toBeChecked();
+  await expect.poll(() => readdirSync(folder)).toEqual([]);
 });
