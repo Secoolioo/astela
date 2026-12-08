@@ -181,7 +181,7 @@ describe('readerDocument', () => {
     expect(light).toContain(`--line-1:${lineColor(lineOpacity.light)}`);
     expect(darkMode).toContain(`--line-1:${lineColor(lineOpacity.dark)}`);
     expect(lineColor(lineOpacity.dark)).toBe(
-      'color-mix(in oklch, var(--border-1) 60%, transparent)',
+      'color-mix(in oklch, var(--border-1) 80%, transparent)',
     );
     const dark = readerDocument(article, { ...look, private: true }, texts);
     expect(dark).toContain('<meta name="color-scheme" content="dark">');

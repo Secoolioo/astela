@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Amends [ADR 0013](0013-theme-system-and-design-tokens.md) on density and fonts.
+Accepted. Amends [ADR 0013](0013-theme-system-and-design-tokens.md) on density and fonts. Amended by [ADR 0067](0067-a-larger-clearer-interface.md): the densities and the text sizes are a step larger, and icons are 18 px in the shell and the menus of the overlay.
 
 ## Date
 

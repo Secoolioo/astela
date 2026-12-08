@@ -49,7 +49,7 @@ const edges = (change: Partial<TopRowsInput>): (number | undefined)[] =>
 
 describe('rowsHiding', () => {
   it('lets the rows hide only with the setting, the tabs at the top and outside popups', () => {
-    expect(rowsHiding(input())).toEqual({ shown: false, rest: 'title', height: 40 });
+    expect(rowsHiding(input())).toEqual({ shown: false, rest: 'title', height: 44 });
     expect(rowsHiding(input({ autoHide: false }))).toBe(null);
     for (const tabStrip of ['bottom', 'left', 'right'] as const) {
       expect(rowsHiding(input({ tabStrip }))).toBe(null);
@@ -63,15 +63,15 @@ describe('rowsHiding', () => {
       expect(rowsHiding(input({ platform }))?.rest).toBe('title');
     }
     // One row of the toolbar's height, or the row of the tabs.
-    expect(heights('tab-row')).toEqual([32, 40, 48]);
-    expect(heights('own-row')).toEqual([30, 36, 44]);
+    expect(heights('tab-row')).toEqual([36, 44, 52]);
+    expect(heights('own-row')).toEqual([36, 40, 50]);
   });
 
   it('keeps an edge on macOS, with the title bar of the system and in full screen', () => {
-    expect(edges({ platform: 'darwin' })).toEqual([2, 4, 4]);
-    expect(edges({ integrated: false })).toEqual([2, 4, 4]);
-    expect(edges({ windowFullScreen: true })).toEqual([2, 4, 4]);
-    expect(edges({ platform: 'darwin', placement: 'own-row' })).toEqual([2, 4, 4]);
+    expect(edges({ platform: 'darwin' })).toEqual([4, 4, 6]);
+    expect(edges({ integrated: false })).toEqual([4, 4, 6]);
+    expect(edges({ windowFullScreen: true })).toEqual([4, 4, 6]);
+    expect(edges({ platform: 'darwin', placement: 'own-row' })).toEqual([4, 4, 6]);
   });
 
   it('shows the rows for every hold, and while no page covers the content area', () => {
