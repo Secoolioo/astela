@@ -30,6 +30,12 @@ function missing(i: number): string {
   return `https://site.example/missing-${String(i)}.png`;
 }
 
+/** An icon of its own for each number, as a `data:` address. */
+function numbered(i: number): string {
+  const bytes = Uint8Array.from([...png, i % 256, Math.floor(i / 256)]);
+  return `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
+}
+
 /** A response that does not come, and fails once its request is stopped. */
 function pending(init: RequestInit | undefined): Promise<Response> {
   return new Promise((_resolve, reject) => {
@@ -336,5 +342,45 @@ describe('FaviconStore', () => {
     expect(store.get(web, key ?? '')).toBeUndefined();
     expect(await store.load(web, url, page)).toBe(key);
     expect(web.loads).toHaveLength(2);
+  });
+
+  it('keeps the icons that tabs show, while a page that changes its icon pushes out the others', async () => {
+    const store = new FaviconStore();
+    const web = session();
+    const shown = new Set<string | undefined>();
+    store.shown = () => [...shown].filter((key) => key !== undefined);
+    // A tab shows the first icon, and no tab shows the second one any more.
+    const kept = await store.load(web, numbered(0), page);
+    const left = await store.load(web, numbered(1), page);
+    shown.add(kept);
+    // The page of another tab shows a new icon again and again, as to count.
+    let current: string | undefined;
+    for (let i = 2; i < 302; i += 1) {
+      shown.delete(current);
+      current = await store.load(web, numbered(i), page);
+      shown.add(current);
+    }
+    expect(store.get(web, kept ?? '')).toBe(numbered(0));
+    expect(store.get(web, left ?? '')).toBeUndefined();
+    expect(store.get(web, current ?? '')).toBe(numbered(301));
+  });
+
+  it('keeps every icon that tabs show, also more than the limit, and all of a session that keeps all', async () => {
+    const store = new FaviconStore();
+    const shown = new Set<string | undefined>();
+    store.shown = () => [...shown].filter((key) => key !== undefined);
+    const web = session();
+    const earlier: IconSession = { ...session(), keepsAll: true };
+    const numbers = Array.from({ length: 300 }, (_, i) => i);
+    const keys: (string | undefined)[] = [];
+    const earlierKeys: (string | undefined)[] = [];
+    for (const i of numbers) {
+      const key = await store.load(web, numbered(i), page);
+      shown.add(key);
+      keys.push(key);
+      earlierKeys.push(await store.load(earlier, numbered(i), page));
+    }
+    expect(keys.map((key) => store.get(web, key ?? ''))).toEqual(numbers.map(numbered));
+    expect(earlierKeys.map((key) => store.get(earlier, key ?? ''))).toEqual(numbers.map(numbered));
   });
 });

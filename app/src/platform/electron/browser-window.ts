@@ -642,10 +642,20 @@ function laterCodeOf(options: BrowserWindowOptions): {
 /** The icons of the pages, once their code has loaded, which the session reads at once. */
 let loadedIcons: FaviconStore | undefined;
 
-/** The icons of the pages, whose code loads with the first of them. */
+/** The open windows, whose tabs keep the icons that they show. */
+const openWindows = new Set<BrowserWindowController>();
+
+/**
+ * The icons of the pages, whose code loads with the first of them. No session gives up an icon
+ * that a tab of an open window shows for a newer one.
+ */
 async function pageIcons(): Promise<FaviconStore> {
-  loadedIcons ??= (await import('./favicons.ts')).favicons;
-  return loadedIcons;
+  if (loadedIcons !== undefined) return loadedIcons;
+  const { favicons } = await import('./favicons.ts');
+  favicons.shown = () =>
+    [...openWindows].flatMap((window) => window.tabs.allTabs.map((tab) => tab.favicon));
+  loadedIcons = favicons;
+  return favicons;
 }
 
 /** The commands that tools outside the window carry out on a web page. */
@@ -839,10 +849,11 @@ export class BrowserWindowController implements Disposable, TabViewPort {
   private readonly dormant = new Map<TabId, DormantTab>();
   /**
    * The icons that the tabs of the window showed before they opened, as the session kept them:
-   * icons of their own, which load nothing.
+   * icons of their own, which load nothing and all stay, as a session keeps only few.
    */
   private readonly earlierIcons: IconSession = {
     fetch: () => Promise.reject(new Error('The icons of a session load nothing')),
+    keepsAll: true,
   };
   /**
    * Where the icons of the window's pages are: among those that its tabs showed before they
@@ -985,6 +996,8 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     );
     this.subscriptions.add(this.tabs.onDidChange(() => this.schedulePublish()));
     this.subscriptions.add(this.tabs);
+    // The icons that the tabs of the window show stay while it is open.
+    openWindows.add(this);
     this.shell.webContents.on('before-input-event', (event, input) =>
       this.intercept(event, input, this.shell.webContents.id),
     );
@@ -1726,6 +1739,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
 
   /** Closes the window and every tab view. */
   dispose(): void {
+    openWindows.delete(this);
     // A message to a shell that is closing can block the exit of the app.
     clearTimeout(this.publishTimer);
     this.subscriptions.dispose();

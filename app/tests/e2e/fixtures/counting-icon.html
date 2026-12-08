@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Page that counts in its icon</title>
+  </head>
+  <body>
+    <p>This page draws a new icon again and again, as pages do that count in their icon.</p>
+    <script>
+      // Each icon has a color of its own, so that it is another icon. The page starts once it
+      // has loaded, and puts the address of its last icon on its body when it is done.
+      const count = Number(new URLSearchParams(location.search).get('count') ?? '300');
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const context = canvas.getContext('2d');
+      let drawn = 0;
+      const draw = () => {
+        context.fillStyle = `rgb(${drawn % 256}, ${Math.floor(drawn / 256)}, 128)`;
+        context.fillRect(0, 0, 16, 16);
+        document.querySelector('link[rel="icon"]')?.remove();
+        const link = document.createElement('link');
+        link.rel = 'icon';
+        link.href = canvas.toDataURL('image/png');
+        document.head.append(link);
+        drawn += 1;
+        if (drawn < count) {
+          setTimeout(draw, 20);
+        } else {
+          document.body.dataset.last = link.href;
+          document.title = 'Page that counted in its icon';
+        }
+      };
+      addEventListener('load', () => setTimeout(draw, 0));
+    </script>
+  </body>
+</html>

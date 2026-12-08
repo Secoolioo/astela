@@ -138,12 +138,17 @@ export const OpenBookmarkPopover = defineRequest({
   capability: 'shell',
 });
 
-/** The icon of a page by its key, as a `data:` address, or `null` if the browser has none. */
+/**
+ * The icon of a page by its key, as a `data:` address, or `null` if the browser has none. A
+ * window that opens again with its tabs, such as after a restart, asks for the icons of all of
+ * them at once.
+ */
 export const GetFavicon = defineRequest({
   channel: 'tabs.favicon',
   request: v.strictObject({ key: FaviconKey }),
   response: v.nullable(v.pipe(v.string(), v.startsWith('data:image/'), v.maxLength(200_000))),
   capability: 'shell',
+  ratePerSecond: 1000,
 });
 
 /** Mutes the sound of a tab, or turns it on again. */

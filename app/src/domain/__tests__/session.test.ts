@@ -935,9 +935,31 @@ describe('icons in the session', () => {
       undefined,
       undefined,
     ]);
-    // The tabs keep their icons when the history is cleared or the page states do not fit.
+    // The tabs keep their icons when the history is cleared.
     expect(withoutTabHistories(session)).toEqual(written);
-    expect(fitSession(session, 0)).toEqual(written);
+    // And when the page states do not fit, so that the session is built anew without some.
+    const crowded: SessionSnapshot = {
+      version: 1,
+      windows: [
+        sessionWindow(
+          [
+            { ...withStates('https://a.example/', 100), icon: png },
+            { ...withStates('https://b.example/', 100), icon: svg },
+            { ...withStates('https://c.example/', 100), icon: undefined },
+          ],
+          0,
+        ) ?? { tabs: [], active: 0 },
+      ],
+    };
+    const fitted = fitSession(crowded, 150);
+    expect(fitted).not.toBe(crowded);
+    expect(states(fitted)).toEqual([
+      [0, 100],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(fitted.windows[0]?.icons).toEqual([png, svg]);
+    expect(fitted.windows[0]?.tabs.map((one) => one.icon)).toEqual([0, 1, undefined]);
     // 0.1.0-beta.6 reads every tab without its icon.
     expect(parseBeta6Session(written)).toEqual({
       version: 1,

@@ -229,6 +229,98 @@ test('shows the icon of its page in a restored tab that sleeps, from the session
   }
 });
 
+test('keeps the icon of a tab in the session while the page of another tab changes its icon again and again', async () => {
+  const page = `${server.origin}/icon.html`;
+  const counting = `${server.origin}/counting-icon.html`;
+  const image = readFileSync(join(import.meta.dirname, 'fixtures', 'image.png'));
+  const icon = `data:image/png;base64,${image.toString('base64')}`;
+  const browser = await launch();
+  const { profile } = browser;
+  try {
+    await go(browser, page);
+    const tab = browser.shell.getByRole('tab', { name: 'Page with an icon' });
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icon);
+    await pressNative(browser, 'T', ['primary']);
+    await expect(browser.shell.getByRole('tab')).toHaveCount(2);
+    // The page shows 300 icons one after the other, more than the icons of pages that a
+    // session keeps, until its tab shows the last one.
+    await go(browser, counting);
+    const counter = await waitForPage(browser, (url) => url === counting);
+    await expect(counter).toHaveTitle('Page that counted in its icon', { timeout: 30_000 });
+    const last = await counter.evaluate(() => document.body.dataset['last']);
+    await expect(
+      browser.shell
+        .getByRole('tab', { name: 'Page that counted in its icon' })
+        .locator('.favicon img'),
+    ).toHaveAttribute('src', last ?? '');
+  } finally {
+    await browser.close({ keepProfile: true });
+  }
+  // The session that the browser wrote when it quit still has the icon of the first tab.
+  try {
+    const [window] = sessionFile(profile)?.windows ?? [];
+    expect(window?.tabs.map((one) => one.url)).toEqual([page, counting]);
+    expect(window?.icons?.[window.tabs[0]?.icon ?? -1]).toBe(icon);
+  } finally {
+    removeAfterExit(profile);
+  }
+});
+
+test('restores the icons of all tabs of a window, also of more tabs than the icons of pages that a session keeps', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'e2e-profile-'));
+  const image = readFileSync(join(import.meta.dirname, 'fixtures', 'image.png'));
+  // Each tab has an icon of its own: the image with the number of the tab after its end.
+  const icons = Array.from(
+    { length: 300 },
+    (_, i) =>
+      `data:image/png;base64,${Buffer.concat([image, Buffer.from(String(i))]).toString('base64')}`,
+  );
+  mkdirSync(join(profile, 'data'), { recursive: true });
+  writeFileSync(
+    join(profile, 'data', 'session.json'),
+    JSON.stringify({
+      version: 1,
+      windows: [
+        {
+          tabs: [
+            ...icons.map((_, i) => ({
+              url: `${server.origin}/index.html?tab=${String(i)}`,
+              title: `Tab ${String(i)}`,
+              icon: i,
+            })),
+            { url: `${server.origin}/second.html`, title: 'Fixture second' },
+          ],
+          active: 300,
+          icons,
+        },
+      ],
+    }),
+  );
+  const browser = await launch([], { profile });
+  /** Checks that a tab sleeps and shows its icon from the session. */
+  const showsIcon = async (i: number): Promise<void> => {
+    const tab = browser.shell.getByRole('tab', { name: `Tab ${String(i)}`, exact: true });
+    await expect(tab).toHaveAttribute('data-sleeping', '');
+    await expect(tab.locator('.favicon img')).toHaveAttribute('src', icons[i] ?? '');
+  };
+  try {
+    // The first tabs, whose icons came first, too.
+    await showsIcon(0);
+    await showsIcon(150);
+    await showsIcon(299);
+  } finally {
+    await browser.close({ keepProfile: true });
+  }
+  // The session keeps every icon for the next start.
+  try {
+    const [window] = sessionFile(profile)?.windows ?? [];
+    expect(window?.icons).toEqual(icons);
+    expect(window?.tabs.map((one) => one.icon)).toEqual([...icons.keys(), undefined]);
+  } finally {
+    removeAfterExit(profile);
+  }
+});
+
 test('restores a tab whose pinned flag in the session is broken, as a tab that is not pinned', async () => {
   // Each optional field of a stored tab is read on its own, so a broken one costs only itself.
   const profile = mkdtempSync(join(tmpdir(), 'e2e-profile-'));

@@ -5,11 +5,19 @@ import { navigationHints, takesClientHints } from './client-hints.ts';
 export interface IconSession {
   /** Loads an address the way the session's pages load it. */
   fetch(url: string, init?: RequestInit): Promise<Response>;
+  /**
+   * Whether the store keeps every icon of the session, not only the most recent ones, such as
+   * the icons that the tabs of a window showed before a restart, which are few anyway.
+   */
+  readonly keepsAll?: boolean;
 }
 
 /** Icons larger than this are not shown, so that the tabs stay light. */
 const maxIconBytes = 100_000;
-/** How many icons and addresses a session keeps; the oldest unused one goes first. */
+/**
+ * How many icons and addresses a session keeps; the oldest unused one goes first, but never an
+ * icon that a tab shows.
+ */
 const maxIcons = 256;
 /** How long loading an icon may take. */
 const iconTimeout = 10_000;
@@ -62,6 +70,13 @@ export class FaviconStore {
   private readonly ended = new WeakSet<IconSession>();
   private readonly now: () => number;
 
+  /**
+   * The keys of the icons that the tabs show now, which no session gives up for newer icons: a
+   * page that changes its icon all the time, such as to show a count, pushes out only icons
+   * that no tab shows. The windows tell them once the icons load.
+   */
+  shown: () => Iterable<string | null> = () => [];
+
   /** @param now - The current time in milliseconds, which tests can set. */
   constructor(now: () => number = () => Date.now()) {
     this.now = now;
@@ -84,7 +99,7 @@ export class FaviconStore {
     if (this.ended.has(session)) return Promise.resolve(undefined);
     let icons = this.sessions.get(session);
     if (icons === undefined) {
-      icons = new SessionIcons(session, this.now);
+      icons = new SessionIcons(session, this.now, () => this.shown());
       this.sessions.set(session, icons);
     }
     return icons.load(url, page, signal);
@@ -123,10 +138,13 @@ class SessionIcons {
   private readonly loads = new Map<string, IconLoad>();
   private readonly session: IconSession;
   private readonly now: () => number;
+  /** The keys of the icons that the tabs show now. */
+  private readonly shown: () => Iterable<string | null>;
 
-  constructor(session: IconSession, now: () => number) {
+  constructor(session: IconSession, now: () => number, shown: () => Iterable<string | null>) {
     this.session = session;
     this.now = now;
+    this.shown = shown;
   }
 
   load(url: string, page: string, signal: AbortSignal | undefined): Promise<string | undefined> {
@@ -273,9 +291,15 @@ class SessionIcons {
     const key = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
     this.icons.delete(key);
     this.icons.set(key, `data:${type};base64,${Buffer.from(bytes).toString('base64')}`);
-    if (this.icons.size > maxIcons) {
-      const oldest = this.icons.keys().next().value;
-      if (oldest !== undefined) this.icons.delete(oldest);
+    if (this.icons.size > maxIcons && this.session.keepsAll !== true) {
+      // The oldest icon that no tab shows goes; while tabs show more icons, they all stay.
+      const shown = new Set(this.shown());
+      for (const old of this.icons.keys()) {
+        if (old !== key && !shown.has(old)) {
+          this.icons.delete(old);
+          break;
+        }
+      }
     }
     return key;
   }
