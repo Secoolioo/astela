@@ -59,6 +59,6 @@ describe('vaultWrites', () => {
     const other = { ...entry, password: 'other' };
     expect(await changes(() => vault.update(entry.id, other, regular))).toBeGreaterThan(0);
     expect(await changes(() => vault.remove([entry.id], regular))).toBeGreaterThan(0);
-    expect(await changes(() => vault.clearSince(0))).toBeGreaterThan(0);
+    expect(await changes(() => vault.clearSince(0, regular))).toBeGreaterThan(0);
   });
 });

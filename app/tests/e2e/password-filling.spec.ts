@@ -9,6 +9,7 @@ import {
   waitForPage,
   type Browser,
 } from './harness.ts';
+import { fakeKeyring } from './keyring.ts';
 
 const server = new FixtureServer();
 
@@ -33,13 +34,7 @@ const otherOrigin = (): string => server.origin.replace('127.0.0.1', 'localhost'
  * none, and without one the browser saves no password.
  */
 function start(): Promise<Browser> {
-  return launch([], {
-    onMain: (main) =>
-      main.evaluate(({ safeStorage }) => {
-        (safeStorage as { getSelectedStorageBackend: () => string }).getSelectedStorageBackend =
-          () => 'gnome_libsecret';
-      }),
-  });
+  return launch([], { onMain: (main) => fakeKeyring(main, 'gnome_libsecret', 'v11a') });
 }
 
 /** Opens an address in the tab of a window, and returns its page once it painted. */

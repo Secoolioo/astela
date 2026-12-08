@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { launch, pressNative, shellState, waitForPage, type Browser } from './harness.ts';
+import { fakeKeyring } from './keyring.ts';
 import { MachinePolicies } from './machine-policies.ts';
 
 const chromeFile = join(import.meta.dirname, 'fixtures', 'passwords-chrome.csv');
@@ -52,24 +53,7 @@ function start(keyring: Keyring, options: Start = {}): Promise<Browser> {
     keyring === 'basic_text' || options.fixedKey === true ? '' : `v11${options.computer ?? 'a'}`;
   return launch([], {
     ...(options.profile === undefined ? {} : { profile: options.profile }),
-    onMain: (main) =>
-      main.evaluate(
-        ({ safeStorage }, [backend, keyringMark]) => {
-          (safeStorage as { getSelectedStorageBackend: () => string }).getSelectedStorageBackend =
-            () => backend;
-          if (keyringMark === '') return;
-          const encrypt = safeStorage.encryptStringAsync.bind(safeStorage);
-          const decrypt = safeStorage.decryptStringAsync.bind(safeStorage);
-          const tag = Buffer.from(keyringMark);
-          safeStorage.encryptStringAsync = async (text) =>
-            Buffer.concat([tag, (await encrypt(text)).subarray(3)]);
-          safeStorage.decryptStringAsync = (data) =>
-            data.subarray(0, tag.length).equals(tag)
-              ? decrypt(Buffer.concat([Buffer.from('v10'), data.subarray(tag.length)]))
-              : Promise.reject(new Error('Another keyring protected this'));
-        },
-        [keyring, mark] as const,
-      ),
+    onMain: (main) => fakeKeyring(main, keyring, mark),
   });
 }
 
