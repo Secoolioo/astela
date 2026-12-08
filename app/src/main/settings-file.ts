@@ -7,7 +7,6 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SettingDefinition } from '../domain/settings/setting.ts';
 import { settingUi } from './setting-ui.ts';
-import { pruneNewTabImages } from './profile-modes.ts';
 import type { SettingsService } from '../domain/settings/settings-service.ts';
 import * as v from 'valibot';
 import { brand } from '../shared/brand.ts';
@@ -316,7 +315,7 @@ const imageKinds: readonly {
 
 /**
  * Asks for an image in the system's dialog and copies it into the profile, under a name
- * from its content; the images that were there before go.
+ * from its content; the images that were there before go once the setting names the copy.
  * @param sender - The settings page.
  * @param folder - The folder of the image in the profile.
  * @returns The name of the copy; `undefined` when the user chose nothing; `invalid` for a
@@ -357,6 +356,5 @@ export async function chooseNewTabImage(
   if (kind === undefined) return 'invalid';
   const name = `background-${createHash('sha256').update(content).digest('hex').slice(0, 16)}.${kind.extension}`;
   await writeFileAtomic(join(folder, name), content);
-  await pruneNewTabImages(folder, name);
   return { file: name };
 }

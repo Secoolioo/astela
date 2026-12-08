@@ -48,6 +48,16 @@ export class JsonFileSettingsStore implements SettingsStore, Disposable {
     this.debounceMs = debounceMs;
   }
 
+  /**
+   * Whether the file stays as it is for a later start, as it exists but could not be read, or
+   * could not be parsed nor moved aside: the settings start empty and nothing is saved over it,
+   * so what it names, such as the background image of the new tab page, has to stay too. It is
+   * known once {@link JsonFileSettingsStore.load} has finished.
+   */
+  get kept(): boolean {
+    return this.unreadable;
+  }
+
   async load(): Promise<StoredSettings> {
     let text: string;
     try {

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import {
   FixtureServer,
@@ -759,5 +761,42 @@ test('removes what earlier runs left in the profile: files of cut-short writes a
     await expect.poll(left).toEqual(['settings.json', `newtab/${image}`, 'notes.4242.tmp']);
   } finally {
     await browser.close();
+  }
+});
+
+test('keeps the background images while the settings file cannot be read, as it may name one', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'e2e-profile-'));
+  const data = join(profile, 'data');
+  const image = 'background-0123456789abcdef.png';
+  // A folder in the place of the settings file cannot be read, as a file that another program
+  // holds cannot, so the browser starts with the defaults and keeps the file for a later start.
+  mkdirSync(join(data, 'settings.json'), { recursive: true });
+  mkdirSync(join(data, 'newtab'));
+  writeFileSync(join(data, 'newtab', image), 'image');
+  // A write that a crash cut short goes once the browser has cleaned up after its start.
+  writeFileSync(join(data, 'session.json.4242.tmp'), '{');
+  const browser = await launch([], { profile });
+  try {
+    await expect.poll(() => existsSync(join(data, 'session.json.4242.tmp'))).toBe(false);
+    // Choosing another image, a change that cannot be saved either, leaves it too.
+    const chosen = fileURLToPath(new URL('./fixtures/image.png', import.meta.url));
+    await browser.main.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [file] });
+    }, chosen);
+    await go(browser, 'app://settings');
+    const settings = await waitForPage(browser, (url) => url.startsWith('app://settings'));
+    expect(
+      await settings.evaluate(() => window.bridge.invoke('settings.chooseNewTabImage', {})),
+    ).toEqual({ chosen: true });
+  } finally {
+    await browser.close({ keepProfile: true });
+  }
+  try {
+    // The image stays beside the one chosen, until a start that reads the settings again.
+    const images = readdirSync(join(data, 'newtab'));
+    expect(images).toContain(image);
+    expect(images).toHaveLength(2);
+  } finally {
+    removeAfterExit(profile);
   }
 });

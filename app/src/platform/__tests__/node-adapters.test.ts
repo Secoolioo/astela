@@ -8,6 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,10 @@ import { RotatingFileLogSink } from '../node/file-log-sink.ts';
 import { JsonFileSettingsStore } from '../node/json-settings-store.ts';
 import { SystemClock } from '../node/system-clock.ts';
 import { createPolicyProviders } from '../policy/platform-providers.ts';
+
+// Files are read as usual. A test can make a read fail as it fails for a file that another
+// program holds or that this user may not read; no mode makes one for root, who reads every file.
+vi.mock(import('node:fs/promises'), { spy: true });
 
 const dirs: string[] = [];
 const tempDir = (): string => {
@@ -171,9 +176,11 @@ describe('JsonFileSettingsStore', () => {
       clock,
     );
     expect(await store.load()).toEqual({ user: {}, workspaces: {} });
+    expect(store.kept).toBe(false);
     writeFileSync(join(dir, 'settings.json'), '{ broken');
     expect(await store.load()).toEqual({ user: {}, workspaces: {} });
     expect(existsSync(join(dir, 'settings.json.corrupt-42'))).toBe(true);
+    expect(store.kept).toBe(false);
     writeFileSync(join(dir, 'settings.json'), '[1]');
     expect(await store.load()).toEqual({ user: {}, workspaces: {} });
     writeFileSync(join(dir, 'settings.json'), '{"user": 1, "workspaces": {"a": {"x": 1}, "b": 2}}');
@@ -189,11 +196,38 @@ describe('JsonFileSettingsStore', () => {
       new ManualClock(),
     );
     expect(await store.load()).toEqual({ user: {}, workspaces: {} });
+    expect(store.kept).toBe(true);
     await expect(store.save({ user: { a: 1 }, workspaces: {} }, [])).rejects.toThrow(
       /could not be read/,
     );
     expect(statSync(join(dir, 'settings.json')).isDirectory()).toBe(true);
   });
+
+  it.each(['EBUSY', 'EACCES'])(
+    'keeps a file that another program holds or this user cannot read (%s), and says so',
+    async (code) => {
+      const dir = tempDir();
+      const file = join(dir, 'settings.json');
+      const user = {
+        'newtab.background': { kind: 'image', file: 'background-0123456789abcdef.png' },
+      };
+      writeFileSync(file, JSON.stringify({ $schemaVersion: 1, user }));
+      const store = new JsonFileSettingsStore(file, join(dir, 'rejected.json'), new ManualClock());
+      vi.mocked(readFile).mockRejectedValueOnce(
+        Object.assign(new Error(`${code}: cannot read ${file}`), { code }),
+      );
+      expect(await store.load()).toEqual({ user: {}, workspaces: {} });
+      // What the file names, such as the background image, has to stay with it.
+      expect(store.kept).toBe(true);
+      await expect(store.save({ user: {}, workspaces: {} }, [])).rejects.toThrow(
+        /could not be read/,
+      );
+      // The next start reads the file as it was.
+      const next = new JsonFileSettingsStore(file, join(dir, 'rejected.json'), new ManualClock());
+      expect(await next.load()).toEqual({ user, workspaces: {} });
+      expect(next.kept).toBe(false);
+    },
+  );
 
   it('reports write failures to every waiting caller', async () => {
     const dir = tempDir();

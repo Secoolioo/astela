@@ -1119,13 +1119,15 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     SearchUrlTemplate.key,
     SearchEnginesSetting.key,
   ]);
-  // Another background, or a reset, takes the copy of an image that is no longer needed.
+  // Another background, or a reset, takes the copy of an image that is no longer needed, but
+  // not while the settings file stays unread, as it may name the image and the change is not
+  // saved.
   const newTabImage = (): string | undefined => {
     const background = settings.get(NewTabBackgroundSetting);
     return background.kind === 'image' ? background.file : undefined;
   };
   settings.onDidChange(({ keys }) => {
-    if (!keys.includes(NewTabBackgroundSetting.key)) return;
+    if (!keys.includes(NewTabBackgroundSetting.key) || store.kept) return;
     void import('./profile-modes.ts').then(({ pruneNewTabImages }) =>
       pruneNewTabImages(newTabFolder, newTabImage()),
     );
@@ -1372,13 +1374,14 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
       .catch((error: unknown) => logger.error('The update service failed to start', error));
     // What an older version left in the profile for others to read becomes the user's alone,
     // and what earlier runs left behind goes: temporary files of writes that a crash cut short
-    // and background images of the new tab page that the setting does not name.
+    // and background images of the new tab page that the setting does not name, unless the
+    // settings file stays unread, as it may name one.
     void import('./profile-modes.ts').then(
       ({ keepOlderFilesPrivate, removeLeftTemporaryFiles, pruneNewTabImages }) =>
         Promise.all([
           keepOlderFilesPrivate(userData),
           removeLeftTemporaryFiles(userData),
-          pruneNewTabImages(newTabFolder, newTabImage()),
+          store.kept ? undefined : pruneNewTabImages(newTabFolder, newTabImage()),
         ]),
     );
     // The timer asks the windows about their tabs with their commands, which load meanwhile.
