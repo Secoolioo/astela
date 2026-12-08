@@ -162,10 +162,14 @@ test.describe('policies of a Linux policy file', () => {
       await expect(home).toContainText(`${managedFolder}/e2e-diag-managed.json`);
       await expect(home).toContainText('Mandatory');
       await expect(home).toContainText('Applied');
-      // The same policy as a recommended value is a default that applies as well.
-      await expect(
-        page.getByRole('row', { name: /Recommended/ }).filter({ hasText: 'ShowHomeButton' }),
-      ).toContainText('false');
+      // The same policy as a recommended value is ignored while the mandatory value applies.
+      const recommendedHome = page
+        .getByRole('row', { name: /Recommended/ })
+        .filter({ hasText: 'ShowHomeButton' });
+      await expect(recommendedHome).toContainText('false');
+      await expect(recommendedHome).toContainText(
+        'Ignored: a value with higher precedence applies',
+      );
 
       // The sensitive policy shows no value, in the managed file or in the recommended one,
       // where it does not apply at all.
