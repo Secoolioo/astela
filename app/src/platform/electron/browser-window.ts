@@ -69,6 +69,7 @@ import { HeldTyping, type TypedText } from '../../domain/palette/held-typing.ts'
 import { Emitter, type Event } from '../../kernel/events/emitter.ts';
 import { LaterCode } from '../../kernel/modules/later-code.ts';
 import { privateWindowArgument } from '../../shared/private-window.ts';
+import { pageToolsWorld } from '../../shared/isolated-worlds.ts';
 import type { IpcGate } from './ipc-gate.ts';
 import type { IpcRouter } from './ipc-router.ts';
 import type { TabActivity } from './tab-activity.ts';
@@ -213,6 +214,13 @@ export interface BrowserWindowOptions {
   readonly holdsPrivateClose?: (window: BrowserWindowController) => boolean;
   /** Called when a window gets the focus. */
   readonly onFocus?: (window: BrowserWindowController) => void;
+  /**
+   * Called when Windows ends its session, as at a sign-out or a shutdown, which ends the browser
+   * without quitting it: first as Windows asks whether it may, which people may still cancel,
+   * then once more as the session ends, right before Windows ends the browser. Windows asks
+   * each window.
+   */
+  readonly onSessionEnd?: (ending: boolean) => void;
   /**
    * Called when the main frame of a tab's web page has loaded, when its page changes its
    * address with the History API and when the tab is shown, for the reader view's check, and
@@ -1795,10 +1803,25 @@ export class BrowserWindowController implements Disposable, TabViewPort {
           this.find(active.id, this.finding.query, command === 'find.next', true);
         }
         break;
-      case 'window.fullscreen':
+      case 'window.fullscreen': {
+        // In the full screen of a page that people did not choose, the shortcut ends it, as
+        // Escape does and as in Chrome, and the window leaves full screen with the page. On
+        // macOS, the page's full screen is not the system's, which the window would otherwise
+        // enter on top of it, and keep once the page left.
+        const page = this.userFullScreen ? undefined : this.fullScreenTab;
+        const contents = page === undefined ? undefined : this.entries.get(page)?.view.webContents;
+        if (contents !== undefined && !contents.isDestroyed()) {
+          contents
+            .executeJavaScriptInIsolatedWorld(pageToolsWorld, [
+              { code: 'document.exitFullscreen()' },
+            ])
+            .catch(() => undefined);
+          break;
+        }
         this.userFullScreen = !this.window.isFullScreen();
         this.setFullScreen(this.userFullScreen);
         break;
+      }
     }
   }
 
@@ -3045,6 +3068,8 @@ export class WindowManager implements Disposable {
     controller.window.on('unmaximize', moved);
     controller.window.on('enter-full-screen', moved);
     controller.window.on('leave-full-screen', moved);
+    controller.window.on('query-session-end', () => this.options.onSessionEnd?.(false));
+    controller.window.on('session-end', () => this.options.onSessionEnd?.(true));
     const forget = (): void => {
       const index = this.focusOrder.indexOf(controller);
       if (index !== -1) this.focusOrder.splice(index, 1);

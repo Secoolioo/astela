@@ -70,8 +70,10 @@ export interface UpdateEngine {
   /**
    * Starts the silent installation of the downloaded update. Called while the browser
    * exits, after everything is saved.
+   * @returns Resolves once the installation can go on without the browser, where it needs
+   *   the browser a moment longer, as on macOS.
    */
-  install(): void;
+  install(): Promise<void> | void;
 }
 
 /** Work around an installation that keeps a rollback possible. */
@@ -187,13 +189,14 @@ export class UpdateService implements Disposable {
 
   /**
    * Installs a downloaded update while the browser exits.
-   * @returns Whether an installation started.
+   * @returns Resolves with whether an installation started, once it can go on without the
+   *   browser.
    */
-  installOnExit(): boolean {
+  async installOnExit(): Promise<boolean> {
     if (this.disposed || this.current.kind !== 'ready') return false;
     this.logger.info('Installing update', { version: this.current.version });
     this.options.hooks?.beforeInstall(this.current.version);
-    this.engine.install();
+    await this.engine.install();
     return true;
   }
 

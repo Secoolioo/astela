@@ -29,6 +29,51 @@ export interface ShutdownDependencies {
   readonly updates: Pick<UpdateService, 'installOnExit' | 'dispose'> | undefined;
 }
 
+/** What the browser writes when it quits, or as Windows ends its session. */
+interface Kept {
+  readonly settings: Pick<JsonFileSettingsStore, 'flush'>;
+  readonly sessions: Pick<JsonFileSessionStore, 'schedule' | 'flush'>;
+  readonly windows: Pick<WindowManager, 'snapshot'>;
+  readonly web: Iterable<Session>;
+}
+
+/**
+ * Starts to write what the browser keeps: the settings, the session with the page states of
+ * now, such as scroll positions, and the storage and the cookies of web pages.
+ * @param kept - What to write.
+ * @param join - Takes each write, with its name.
+ * @returns The write of the session.
+ */
+function startWrites(
+  kept: Kept,
+  join: (write: Promise<unknown>, name: string) => void,
+): Promise<void> {
+  join(kept.settings.flush(), 'settings');
+  const snapshot = kept.windows.snapshot({ fresh: true });
+  if (snapshot.windows.length > 0) kept.sessions.schedule(snapshot);
+  for (const each of kept.web) {
+    if (!each.isPersistent()) continue;
+    each.flushStorageData();
+    join(each.cookies.flushStore(), 'cookies');
+  }
+  return kept.sessions.flush();
+}
+
+/**
+ * Writes what the browser keeps once Windows asks whether its session may end, as before a
+ * sign-out or a shutdown, which people may still cancel. Windows ends the browser without
+ * quitting it right after the end of the session, where the session store marks that it quit
+ * normally (`JsonFileSessionStore.endNow`).
+ * @param kept - What to write, and the log for a write that failed.
+ */
+export function saveForSessionEnd(kept: Kept & { readonly logger: Logger }): void {
+  const failed = (error: unknown): void =>
+    kept.logger.debug('The browser could not write what it keeps as Windows ends its session', {
+      error: String(error),
+    });
+  void startWrites(kept, (write) => void write.catch(failed));
+}
+
 /**
  * Shuts the browser down: saves the settings, the session with the page states of now, such as
  * scroll positions, the storage and the cookies of web pages, waiting for them up to the time
@@ -37,15 +82,11 @@ export interface ShutdownDependencies {
  * @param dependencies - What to keep and to close.
  */
 export async function shutDown(dependencies: ShutdownDependencies): Promise<void> {
-  const { logger, windows, sessions, web } = dependencies;
+  const { logger, windows, sessions } = dependencies;
   const lifecycle = new Lifecycle(logger, dependencies.clock, {});
   lifecycle.onWillShutdown((e) => {
-    e.join(dependencies.settings.flush(), 'settings');
-    const snapshot = windows.snapshot({ fresh: true });
-    if (snapshot.windows.length > 0) sessions.schedule(snapshot);
     // A browser that stops before the session is written restores it at the next start.
-    const session = sessions
-      .flush()
+    const session = startWrites(dependencies, (write, name) => e.join(write, name))
       .then(() => sessions.markClean())
       .catch((error: unknown) =>
         logger.debug('The browser could not mark that it quit', { error: String(error) }),
@@ -54,11 +95,6 @@ export async function shutDown(dependencies: ShutdownDependencies): Promise<void
     // Changes sent to the profile database just before, such as a download that just
     // finished, are written before the data service stops.
     e.join(dependencies.data.settled(), 'data');
-    for (const each of web) {
-      if (!each.isPersistent()) continue;
-      each.flushStorageData();
-      e.join(each.cookies.flushStore(), 'cookies');
-    }
   });
   await lifecycle.shutdown('quit');
   // A window that fails to close must not keep the browser from quitting.
@@ -69,7 +105,7 @@ export async function shutDown(dependencies: ShutdownDependencies): Promise<void
   }
   dependencies.data.dispose();
   // An installer would close the browser that a restart starts, so the update waits.
-  if (!relaunching()) dependencies.updates?.installOnExit();
+  if (!relaunching()) await dependencies.updates?.installOnExit();
   dependencies.updates?.dispose();
   logger.info('Shutdown complete');
 }

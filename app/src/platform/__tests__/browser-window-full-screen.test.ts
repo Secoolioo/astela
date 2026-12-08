@@ -145,6 +145,8 @@ class FakeContents extends EventEmitter {
   readonly id = (contentsId += 1);
   /** The messages of the page's frames, such as Tab past the end of the page. */
   readonly ipc = new EventEmitter();
+  /** The scripts that the browser ran in the page. */
+  readonly scripts: string[] = [];
   constructor() {
     super();
     return lenient(this);
@@ -154,6 +156,10 @@ class FakeContents extends EventEmitter {
   }
   isDestroyed(): boolean {
     return false;
+  }
+  executeJavaScriptInIsolatedWorld(_world: number, scripts: { code: string }[]): Promise<void> {
+    this.scripts.push(...scripts.map((script) => script.code));
+    return Promise.resolve();
   }
 }
 
@@ -173,7 +179,7 @@ vi.mock('electron', () => ({
   screen: lenient({}),
 }));
 
-const { BrowserWindowController } = await import('../electron/browser-window.ts');
+const { BrowserWindowController, WindowManager } = await import('../electron/browser-window.ts');
 
 // The options that a window needs; the others are not given.
 const options = {
@@ -332,6 +338,24 @@ describe('BrowserWindowController on macOS, in full screen', () => {
     expect(window.isMaximized()).toBe(true);
     expect(window.getNormalBounds()).toEqual(moved);
   });
+
+  it('ends the full screen of a page with the shortcut, and the window leaves it with the page', () => {
+    const controller = new BrowserWindowController(options, { bounds: original });
+    const window = windowOf(controller);
+    controller.tabs.open('https://example.com/');
+    const page = FakeView.made.at(-1)?.webContents;
+    page?.emit('enter-html-full-screen');
+    controller.execute('window.fullscreen');
+    // The page is asked to leave full screen, as Escape asks it, and the window does not go
+    // into the system's full screen on top of the page's.
+    expect(page?.scripts).toEqual(['document.exitFullscreen()']);
+    expect(window.calls).not.toContain('setFullScreen true');
+    page?.emit('leave-html-full-screen');
+    vi.runAllTimers();
+    expect(window.isSimpleFullScreen()).toBe(false);
+    expect(window.getBounds()).toEqual(original);
+    expect(controller.fullScreen).toBe(false);
+  });
 });
 
 describe('BrowserWindowController on Linux and Windows, in full screen', () => {
@@ -352,5 +376,16 @@ describe('BrowserWindowController on Linux and Windows, in full screen', () => {
     expect(controller.fullScreen).toBe(false);
     window.entered();
     expect(controller.fullScreen).toBe(true);
+  });
+});
+
+describe('WindowManager, as Windows ends its session', () => {
+  it('tells the browser as Windows asks whether the session may end, and as it ends', () => {
+    const ends: boolean[] = [];
+    const manager = new WindowManager({ ...options, onSessionEnd: (ending) => ends.push(ending) });
+    const window = windowOf(manager.open());
+    window.emit('query-session-end', { reasons: ['logoff'] });
+    window.emit('session-end', { reasons: ['logoff'] });
+    expect(ends).toEqual([false, true]);
   });
 });

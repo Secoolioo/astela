@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { access, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Clock } from '../../kernel/time/clock.ts';
 import type { Disposable } from '../../shared/disposable.ts';
@@ -8,7 +8,7 @@ import {
   withoutTabHistories,
   type SessionSnapshot,
 } from '../../domain/session/session.ts';
-import { privateFileMode, writeFileAtomic } from './atomic-file.ts';
+import { privateFileMode, writeFileAtomic, writeFileAtomicSync } from './atomic-file.ts';
 
 /** What the session file held at the start. */
 export interface StoredSession {
@@ -50,6 +50,8 @@ export class JsonFileSessionStore implements Disposable {
   /** When the timer fires, on the clock. */
   private due = 0;
   private writing: Promise<void> = Promise.resolve();
+  /** How many writes of the session files are on their way or wait for those before. */
+  private writes = 0;
 
   /**
    * @param path - Path of `session.json`.
@@ -153,10 +155,26 @@ export class JsonFileSessionStore implements Disposable {
   /** Writes a pending session now, for example while the browser quits. */
   flush(): Promise<void> {
     const session = this.takePending();
-    if (session !== undefined) {
-      this.writing = this.writing.then(() => this.write(session)).catch(() => undefined);
-    }
+    if (session !== undefined) void this.queue(() => this.write(session));
     return this.writing;
+  }
+
+  /**
+   * Writes the session at once and marks that the browser quit normally, as Windows ends its
+   * session: Windows ends the browser right after, so nothing that waits would still run. A
+   * write that is on its way writes the file instead, and a session larger than the budget of
+   * its page states keeps the file of the last write.
+   * @param session - The tabs of the open windows.
+   */
+  endNow(session: SessionSnapshot): void {
+    this.quitting = true;
+    this.takePending();
+    const text = JSON.stringify(session);
+    if (this.writes === 0 && session.windows.length > 0 && text.length <= sessionBudget) {
+      if (existsSync(this.path)) renameSync(this.path, `${this.path}.bak`);
+      writeFileAtomicSync(this.path, text);
+    }
+    rmSync(this.marker, { force: true });
   }
 
   /**
@@ -167,7 +185,7 @@ export class JsonFileSessionStore implements Disposable {
    */
   forgetHistories(): Promise<void> {
     const pending = this.takePending();
-    const forgotten = this.writing.then(async () => {
+    return this.queue(async () => {
       const session = pending ?? parseSession(await (await this.read()).data());
       // Files that hold no session that can be read may still hold the lists.
       if (session === undefined) {
@@ -179,8 +197,16 @@ export class JsonFileSessionStore implements Disposable {
       await writeFileAtomic(this.path, text);
       await writeFileAtomic(`${this.path}.bak`, text);
     });
-    this.writing = forgotten.catch(() => undefined);
-    return forgotten;
+  }
+
+  /** Writes after the writes before, one at a time, also after one that failed. */
+  private queue(write: () => Promise<void>): Promise<void> {
+    this.writes += 1;
+    const written = this.writing.then(write).finally(() => {
+      this.writes -= 1;
+    });
+    this.writing = written.catch(() => undefined);
+    return written;
   }
 
   /** Cancels a scheduled write. Call {@link JsonFileSessionStore.flush} first. */

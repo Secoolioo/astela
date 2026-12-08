@@ -183,6 +183,7 @@ Updates must never destroy data. Every data migration takes a snapshot first, an
 - x64 and arm64 get separate builds. The dmg is for the first installation; the zip is for updates.
 - If the app runs from somewhere other than Applications (App Translocation), Astela will show a notice.
 - Squirrel.Mac requires a stable code signature across versions.
+- Squirrel.Mac takes the downloaded update only when the browser quits normally: the browser waits until Squirrel has fetched it from electron-updater's server on this computer and checked it, for 30 seconds at most, and Squirrel applies it once the browser has quit (`handOver` in `app/src/platform/updates/electron-updater-engine.ts`). electron-updater hands it over by itself only when updates install at any quit, which would also install them at a restart, before the boot guard has recorded the update. Up to beta.7, the browser handed it over at no time, so updates that macOS had downloaded never installed.
 - **With an Apple Developer ID**, the app is signed and notarized, and updates will install silently.
 - **Without an Apple Developer ID**, there are two paths:
   1. A self-signed certificate with a stable designated requirement, so that Squirrel.Mac and the Keychain keep working across updates. A CI updater test on macOS [verified this path](validation.md#signed-update-feed-and-delta-updates). The first start then needs a one-time "Open Anyway" in System Settings (macOS Sequoia and later).

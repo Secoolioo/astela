@@ -8,6 +8,7 @@ import {
   type UpdateInfo,
 } from 'electron-updater';
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider';
+import { autoUpdater as squirrel } from 'electron';
 import {
   CancellationError,
   CancellationToken,
@@ -171,12 +172,53 @@ export function createElectronUpdaterEngine(
         }
       });
     },
-    install(): void {
-      // Windows and Linux updaters install from here; on macOS, Squirrel applies the
-      // downloaded update when the browser has quit.
+    install(): Promise<void> | void {
+      // On macOS, Squirrel takes the downloaded update only now and applies it once the
+      // browser has quit. An update that it took earlier would install at any quit, also at a
+      // restart, which the update service keeps from installing.
+      if (process.platform === 'darwin') return handOver(updater, log);
+      // Windows and Linux updaters install from here.
       if ('install' in updater && typeof updater.install === 'function') {
         updater.install(true, false);
       }
     },
   };
+}
+
+/** How long the browser waits at most for Squirrel to take an update, in milliseconds. */
+const handOverTime = 30_000;
+
+/** Takes an error of Squirrel that electron-updater passes on as its own, which needs a listener. */
+const ignore = (): void => undefined;
+
+/**
+ * Hands the downloaded update to Squirrel, the updater of macOS, which electron-updater only
+ * does by itself when updates install at any quit: Squirrel fetches the file from
+ * electron-updater's server on this computer, checks it and applies it once the browser has
+ * quit.
+ * @param updater - electron-updater, which passes the errors of Squirrel on.
+ * @param log - Logger.
+ * @returns Resolves once Squirrel has the update or failed, or after {@link handOverTime}.
+ */
+function handOver(updater: AppUpdater, log: Logger): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (reason?: Error | string): void => {
+      clearTimeout(timer);
+      squirrel.off('update-downloaded', taken);
+      squirrel.off('error', done);
+      updater.off('error', ignore);
+      if (reason !== undefined) {
+        log.warn('The update could not be handed over for its installation', {
+          error: reason instanceof Error ? reason.message : reason,
+        });
+      }
+      resolve();
+    };
+    const taken = (): void => done();
+    const timer = setTimeout(() => done('Squirrel did not answer in time'), handOverTime);
+    squirrel.once('update-downloaded', taken);
+    squirrel.once('error', done);
+    updater.on('error', ignore);
+    squirrel.checkForUpdates();
+  });
 }
