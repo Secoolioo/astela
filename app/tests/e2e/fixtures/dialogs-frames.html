@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dialogs in frames</title>
+  </head>
+  <body>
+    <h1>Dialogs in frames</h1>
+    <script>
+      // What the dialogs of the frames of the page gave, in their order, as text.
+      window.framed = [];
+      // The script that a frame runs at once: it asks and tells the page what came of it.
+      const ask = (kind, message) =>
+        `<script>try { parent.framed.push(String(${kind}(${JSON.stringify(message)}))); }` +
+        `catch (error) { parent.framed.push('threw ' + error.message); }<\/script>`;
+      const query = new URLSearchParams(location.search);
+      const kind = query.get('kind') ?? 'prompt';
+      // The frames come when the test asks, once the page has loaded: while a dialog waits, the
+      // page cannot be reached.
+      window.showFrames = () => {
+        // ?written writes the script into an empty frame, as the try-it pages of tutorials do.
+        if (query.has('written')) {
+          const frame = document.createElement('iframe');
+          document.body.append(frame);
+          const written = frame.contentDocument;
+          written.open();
+          written.write(ask(kind, 'Written?'));
+          written.close();
+        }
+        // ?srcdoc gives the frame its document in an attribute.
+        if (query.has('srcdoc')) {
+          const frame = document.createElement('iframe');
+          frame.srcdoc = ask(kind, 'Srcdoc?');
+          document.body.append(frame);
+        }
+        // ?reopened writes into the window of a frame twice, as a document opened anew.
+        if (query.has('reopened')) {
+          const frame = document.createElement('iframe');
+          document.body.append(frame);
+          for (const message of ['First?', 'Second?']) {
+            const written = frame.contentDocument;
+            written.open();
+            written.write(ask(kind, message));
+            written.close();
+          }
+        }
+        // ?embed shows the page of the other origin of the test server in a frame.
+        if (query.has('embed')) {
+          const frame = document.createElement('iframe');
+          frame.src = `${location.origin.replace('127.0.0.1', 'localhost')}/dialogs.html?frame`;
+          document.body.append(frame);
+        }
+      };
+    </script>
+  </body>
+</html>

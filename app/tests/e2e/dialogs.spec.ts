@@ -525,6 +525,68 @@ test('names an embedded page of another origin whose prompt() asks', async () =>
   }
 });
 
+/** Lets the page of the fixture put its frames in, once it has loaded, as a script of a page. */
+async function showFrames(browser: Browser, url: string): Promise<void> {
+  await openTab(browser, url);
+  await runIn(browser, url, `setTimeout(showFrames, 0)`);
+}
+
+/** Answers the question of a dialog that a frame of the same origin asked. */
+async function answeredInFrame(
+  browser: Browser,
+  message: string,
+  button: string,
+  typed?: string,
+): Promise<void> {
+  expect(await dialogWith(browser, message)).toMatchObject({ title: `${site()} says` });
+  if (typed !== undefined) await typeNative(browser, 'app://overlay', typed);
+  await clickNative(browser, 'app://overlay', dialogButton(button));
+}
+
+for (const kind of ['written', 'srcdoc'] as const) {
+  test(`asks prompt() of a frame whose document the page ${kind === 'written' ? 'wrote' : 'gave as srcdoc'}`, async () => {
+    const browser = await start();
+    try {
+      const url = at(`dialogs-frames.html?${kind}`);
+      await showFrames(browser, url);
+      await answeredInFrame(browser, kind === 'written' ? 'Written?' : 'Srcdoc?', 'OK', 'Max');
+      await expect.poll(() => runIn(browser, url, 'window.framed')).toEqual(['Max']);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test(`asks alert() and confirm() of a frame whose document the page ${kind === 'written' ? 'wrote' : 'gave as srcdoc'}`, async () => {
+    const browser = await start();
+    try {
+      const message = kind === 'written' ? 'Written?' : 'Srcdoc?';
+      const alerted = at(`dialogs-frames.html?${kind}&kind=alert`);
+      await showFrames(browser, alerted);
+      await answeredInFrame(browser, message, 'OK');
+      await expect.poll(() => runIn(browser, alerted, 'window.framed')).toEqual(['undefined']);
+      const confirmed = at(`dialogs-frames.html?${kind}&kind=confirm`);
+      await showFrames(browser, confirmed);
+      await answeredInFrame(browser, message, 'OK');
+      await expect.poll(() => runIn(browser, confirmed, 'window.framed')).toEqual(['true']);
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test('asks prompt() again of a frame whose document the page opens anew', async () => {
+  const browser = await start();
+  try {
+    const url = at('dialogs-frames.html?reopened');
+    await showFrames(browser, url);
+    await answeredInFrame(browser, 'First?', 'OK', 'one');
+    await answeredInFrame(browser, 'Second?', 'OK', 'two');
+    await expect.poll(() => runIn(browser, url, 'window.framed')).toEqual(['one', 'two']);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('closes the question of a prompt with its tab, and asks no hang question meanwhile', async () => {
   const browser = await start();
   try {

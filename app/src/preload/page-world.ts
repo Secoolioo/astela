@@ -132,3 +132,97 @@ export function watchKeySystems(report: (keySystem: string) => void): void {
   });
   Object.defineProperty(prototype, 'requestMediaKeySystemAccess', { value: wrapped });
 }
+
+/** A window with the classes of its own world. */
+type Realm = Window & typeof globalThis;
+
+/**
+ * Gives the page's world a `prompt()` that asks the browser, in place of Electron's, which only
+ * throws, and with `children` also the windows of its same-origin frames that run no preload:
+ * Electron runs none in an empty iframe of `about:blank`, nor in one whose document
+ * the page wrote with `document.open()` and `document.write()`, as tutorials do. Such a window
+ * gets the function before the page can reach it, as the `contentWindow` and `contentDocument`
+ * of every frame element hand it over first, and as frames that appear any other way follow
+ * with the next change of the document. Only a window that shows `about:` and that the page
+ * may reach gets it: a window of another origin refuses the look at its address, and one that
+ * shows a real address runs its own preload. The window of a frame that the page opens anew
+ * keeps the function, and a new document in a frame gets a window that finds none.
+ * @param ask - Asks the browser the question and gives the answer: the text, or `null` for Cancel.
+ * @param children - Whether the windows of frames get the function too.
+ */
+export function givePrompt(
+  ask: (message: string, value: string) => string | null,
+  children: boolean,
+): void {
+  const prompt = (message: unknown = '', value: unknown = ''): string | null =>
+    ask(String(message), String(value));
+  const define = (target: Realm): void => {
+    Object.defineProperty(target, 'prompt', {
+      value: prompt,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  };
+  define(window);
+  if (!children) return;
+  const watched = new WeakSet<object>();
+  // A window gets the function once: one that the page gave a `prompt` of its own keeps it.
+  const given = new WeakSet<object>();
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- sent as text, see above
+  const isRealm = (value: unknown): value is Realm =>
+    typeof value === 'object' && value !== null && 'HTMLIFrameElement' in value;
+  // Electron sends this function as its text, so its helpers stay inside it.
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- sent as text, see above
+  const reach = (reached: unknown): void => {
+    try {
+      // A frame element hands out its window or its document, whose window is its `defaultView`.
+      const target =
+        typeof reached === 'object' && reached !== null && 'defaultView' in reached
+          ? reached.defaultView
+          : reached;
+      if (!isRealm(target)) return;
+      if (target.location.protocol !== 'about:') return;
+      if (!given.has(target)) {
+        given.add(target);
+        if (target.prompt !== prompt) define(target);
+      }
+      if (watched.has(target)) return;
+      watched.add(target);
+      watch(target);
+    } catch {
+      // A window of another origin, or one that is gone, stays as it is.
+    }
+  };
+  const look = (node: Node, target: Realm): void => {
+    if (node instanceof target.HTMLIFrameElement) reach(node.contentWindow);
+    else if (node instanceof target.Element) {
+      for (const frame of node.querySelectorAll('iframe')) reach(frame.contentWindow);
+    }
+  };
+  const watch = (target: Realm): void => {
+    for (const name of ['contentWindow', 'contentDocument'] as const) {
+      const descriptor = Object.getOwnPropertyDescriptor(target.HTMLIFrameElement.prototype, name);
+      // oxlint-disable-next-line typescript/unbound-method -- a getter, which the wrapper calls with its element
+      const original = descriptor?.get;
+      if (original === undefined) continue;
+      Object.defineProperty(target.HTMLIFrameElement.prototype, name, {
+        ...descriptor,
+        get: new Proxy(original, {
+          apply(getter, self: unknown, args: unknown[]): unknown {
+            const result: unknown = Reflect.apply(getter, self, args);
+            reach(result);
+            return result;
+          },
+        }),
+      });
+    }
+    new target.MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) look(node, target);
+    }).observe(target.document, { childList: true, subtree: true });
+    look(target.document.documentElement, target);
+  };
+  given.add(window);
+  watched.add(window);
+  watch(window);
+}

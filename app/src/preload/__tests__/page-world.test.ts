@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { guardCredentials, watchKeySystems } from '../page-world.ts';
+import { givePrompt, guardCredentials, watchKeySystems } from '../page-world.ts';
 
 /** What the fake container of credentials was asked for. */
 const calls: { method: string; options: unknown }[] = [];
@@ -172,5 +172,170 @@ describe('watchKeySystems', () => {
       await navigator.requestMediaKeySystemAccess(keySystem, []).catch(() => undefined);
     }
     expect(reports).toEqual(['com.widevine.alpha']);
+  });
+});
+
+describe('givePrompt', () => {
+  /** What a fake window of the page's world keeps of its `prompt` and its frames. */
+  interface FakeWindow {
+    prompt: unknown;
+    location: { protocol: string };
+    document: FakeDocument;
+    HTMLIFrameElement: typeof FakeFrame;
+    Document: typeof FakeDocument;
+    Element: typeof FakeElement;
+    MutationObserver: typeof FakeObserver;
+  }
+
+  class FakeElement {
+    querySelectorAll(): FakeFrame[] {
+      return [];
+    }
+  }
+  class FakeDocument {
+    documentElement = new FakeElement();
+    defaultView: FakeWindow | null = null;
+  }
+  class FakeFrame extends FakeElement {
+    inner: FakeWindow | 'other-origin' = 'other-origin';
+    get contentWindow(): FakeWindow | null {
+      return null;
+    }
+    get contentDocument(): FakeDocument | null {
+      return null;
+    }
+  }
+  class FakeObserver {
+    observe(): void {}
+  }
+  /** A frame element of a realm; each realm has a class of its own, whose prototype is patched. */
+  const frameClass = (): typeof FakeFrame =>
+    class extends FakeFrame {
+      override get contentWindow(): FakeWindow | null {
+        return this.inner === 'other-origin' ? null : this.inner;
+      }
+      override get contentDocument(): FakeDocument | null {
+        return this.inner === 'other-origin' ? null : this.inner.document;
+      }
+    };
+
+  /** A window that shows an address of a protocol and has the classes of its own realm. */
+  function windowOf(protocol: string): FakeWindow {
+    // Each window has the document class of its own realm, as a frame's document is no `Document` of its parent.
+    const RealmDocument = class extends FakeDocument {};
+    const document = new RealmDocument();
+    const fake: FakeWindow = {
+      prompt: 'electron',
+      location: { protocol },
+      document,
+      HTMLIFrameElement: frameClass(),
+      Document: RealmDocument,
+      Element: FakeElement,
+      MutationObserver: FakeObserver,
+    };
+    document.defaultView = fake;
+    return fake;
+  }
+
+  /** A frame element of a window whose content is another window, as the window's realm has it. */
+  function frameIn(parent: FakeWindow, inner: FakeWindow | 'other-origin'): FakeFrame {
+    const frame = new parent.HTMLIFrameElement();
+    frame.inner = inner;
+    return frame;
+  }
+
+  const answers: string[] = [];
+  const ask = (message: string, value: string): string | null => {
+    answers.push(`${message}|${value}`);
+    return 'answer';
+  };
+  let top: FakeWindow;
+
+  beforeEach(() => {
+    answers.length = 0;
+    top = windowOf('https:');
+    vi.stubGlobal('window', top);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The `prompt` that a window keeps, as a function. */
+  const promptOf = (target: FakeWindow): ((...args: unknown[]) => unknown) =>
+    target.prompt as (...args: unknown[]) => unknown;
+
+  it('puts a prompt in the window that asks the browser, with the texts of the page', () => {
+    givePrompt(ask, false);
+    expect(promptOf(top)('Name?', 5)).toBe('answer');
+    expect(promptOf(top)()).toBe('answer');
+    expect(answers).toEqual(['Name?|5', '|']);
+  });
+
+  it('gives the window of a frame that shows about: the prompt when the page reaches it', () => {
+    givePrompt(ask, true);
+    const inner = windowOf('about:');
+    const frame = frameIn(top, inner);
+    expect(inner.prompt).toBe('electron');
+    expect(frame.contentWindow).toBe(inner);
+    expect(promptOf(inner)('In the frame')).toBe('answer');
+    // Reaching it by its document, as a page does that writes into it, gives it as well.
+    const other = windowOf('about:');
+    expect(frameIn(top, other).contentDocument).toBe(other.document);
+    expect(promptOf(other)).toBeInstanceOf(Function);
+    expect(other.prompt).not.toBe('electron');
+  });
+
+  it('keeps the prompt of a window that the page reaches again, and does not set it twice', () => {
+    givePrompt(ask, true);
+    const inner = windowOf('about:');
+    const frame = frameIn(top, inner);
+    void frame.contentWindow;
+    const first = inner.prompt;
+    void frame.contentDocument;
+    void frame.contentWindow;
+    expect(inner.prompt).toBe(first);
+  });
+
+  it('leaves a prompt that the page gave the window of a frame itself', () => {
+    givePrompt(ask, true);
+    const inner = windowOf('about:');
+    const frame = frameIn(top, inner);
+    void frame.contentWindow;
+    const own = Symbol('the prompt of the page');
+    inner.prompt = own;
+    void frame.contentWindow;
+    void frame.contentDocument;
+    expect(inner.prompt).toBe(own);
+  });
+
+  it('gives the frames of a frame the same prompt, whichever realm reaches them', () => {
+    givePrompt(ask, true);
+    const inner = windowOf('about:');
+    void frameIn(top, inner).contentWindow;
+    const deeper = windowOf('about:');
+    void frameIn(inner, deeper).contentWindow;
+    expect(promptOf(deeper)('Deeper')).toBe('answer');
+  });
+
+  it('gives nothing to a window of another origin or one that shows a real address', () => {
+    givePrompt(ask, true);
+    expect(frameIn(top, 'other-origin').contentWindow).toBeNull();
+    // A window of another origin refuses the look at its address.
+    const foreign = windowOf('about:');
+    Object.defineProperty(foreign, 'location', {
+      get: () => {
+        throw new DOMException('Blocked a frame', 'SecurityError');
+      },
+    });
+    expect(frameIn(top, foreign).contentWindow).toBe(foreign);
+    expect(foreign.prompt).toBe('electron');
+    const real = windowOf('https:');
+    void frameIn(top, real).contentWindow;
+    expect(real.prompt).toBe('electron');
+  });
+
+  it('gives no frame anything where the children are not asked for', () => {
+    givePrompt(ask, false);
+    const inner = windowOf('about:');
+    void frameIn(top, inner).contentWindow;
+    expect(inner.prompt).toBe('electron');
   });
 });

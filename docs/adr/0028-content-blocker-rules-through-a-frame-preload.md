@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. [ADR 0031](0031-scriptlets-in-their-own-scope-and-world.md) refines how scriptlets run and how hiding rules are inserted. [ADR 0033](0033-procedural-and-popup-filters-and-exceptions-per-domain.md) adds the procedural rules. [ADR 0064](0064-web-features-that-electron-shows-no-ui-for.md) lets the frame preload also wrap requests for security keys and protected media in the page's own world and report them. [ADR 0065](0065-keyboard-focus-between-the-toolbar-and-the-page.md) lets the frame preload of the top frame report when Tab leaves the page.
+Accepted. [ADR 0031](0031-scriptlets-in-their-own-scope-and-world.md) refines how scriptlets run and how hiding rules are inserted. [ADR 0033](0033-procedural-and-popup-filters-and-exceptions-per-domain.md) adds the procedural rules. [ADR 0064](0064-web-features-that-electron-shows-no-ui-for.md) lets the frame preload also wrap requests for security keys and protected media in the page's own world and report them. [ADR 0065](0065-keyboard-focus-between-the-toolbar-and-the-page.md) lets the frame preload of the top frame report when Tab leaves the page. [ADR 0060](0060-page-dialogs-and-leave-questions-in-the-tab.md) lets it give `prompt()` to the same-origin frames that run no preload.
 
 ## Date
 
@@ -16,7 +16,7 @@ Network rules cannot remove what a page draws from its own domain, and many filt
 
 ## Decision
 
-- **Frame preload:** `app/src/preload/frame.ts` is registered on every web session and runs in every web frame, sandboxed, with context isolation and without Node. Web views set `nodeIntegrationInSubFrames` only so that it runs in iframes. It exposes nothing to the page.
+- **Frame preload:** `app/src/preload/frame.ts` is registered on every web session and runs in every web frame that Electron gives a preload, which leaves out an iframe that never loaded an address and documents that a page wrote into a frame (the preload of the parent reaches those only for `prompt()`, [ADR 0060](0060-page-dialogs-and-leave-questions-in-the-tab.md)), sandboxed, with context isolation and without Node. Web views set `nodeIntegrationInSubFrames` only so that it runs in iframes. It exposes nothing to the page.
 - **One synchronous call per frame:** when a frame starts, the preload sends `blocker.frame` with `sendSync` and receives the hiding rules of the frame's address as a style sheet and its scriptlets. It inserts the style sheet with `webFrame.insertCSS` and runs the scriptlets with `webFrame.executeJavaScript` in the page's world. This is the only synchronous IPC in Astela; before the engine has loaded, the answer is empty and nothing waits.
 - **Rules for the page's elements:** after the document is parsed, and for elements added later, the preload reports classes, ids and link targets once each through `blocker.elements` (`invoke`) and inserts the generic hiding rules that match them.
 - **Validation:** both channels answer only frames of web sessions, read the frame's address from the frame itself instead of the message, and accept at most 1,000 short strings per list. They return only rules from the filter lists, and nothing when the blocker is off.
