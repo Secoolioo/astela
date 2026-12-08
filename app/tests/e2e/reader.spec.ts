@@ -422,10 +422,10 @@ test('follows the theme, fonts, text size and zoom of the browser', async () => 
       );
     await expect.poll(surface).toBe(builtInThemes.forest.dark['surface-1']);
     // Lines between parts, such as the bar of a quote, are as calm as the lines of the browser in
-    // dark mode: the border color at 60 %.
+    // dark mode: the border color at 80 %.
     const calm = await reader.evaluate((border) => {
       const probe = document.createElement('div');
-      probe.style.color = `color-mix(in oklch, ${border} 60%, transparent)`;
+      probe.style.color = `color-mix(in oklch, ${border} 80%, transparent)`;
       document.body.append(probe);
       const color = getComputedStyle(probe).color;
       probe.remove();

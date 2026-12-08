@@ -451,6 +451,7 @@ export class AppShell extends LitElement {
     }
     [aria-orientation='vertical'] .indicator {
       border-radius: var(--radius-2);
+      box-shadow: inset 0 0 0 1px var(--line-1);
     }
     /* While a tab is dragged, the others and the chips make room for it, and it has its own
        surface. */
@@ -891,7 +892,7 @@ export class AppShell extends LitElement {
       }
     }
     .icon:disabled {
-      opacity: 0.4;
+      opacity: 0.5;
     }
     .close {
       width: var(--control-small);
@@ -962,6 +963,7 @@ export class AppShell extends LitElement {
       height: var(--control-large);
       border-radius: var(--radius-field);
       background: var(--surface-2);
+      box-shadow: inset 0 0 0 1px var(--line-1);
       transition:
         background-color var(--motion-instant) var(--ease-standard),
         box-shadow var(--motion-fast) var(--ease-standard);
@@ -1225,8 +1227,8 @@ export class AppShell extends LitElement {
       outline-offset: 1px;
     }
     svg {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       fill: none;
       stroke: currentColor;
       stroke-width: 1.5;

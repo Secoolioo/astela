@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Amends [ADR 0013](0013-theme-system-and-design-tokens.md) on derived colors and [ADR 0043](0043-themes-as-palettes-edited-on-the-settings-page.md) on the dark palettes of the built-in themes.
+Accepted. Amends [ADR 0013](0013-theme-system-and-design-tokens.md) on derived colors and [ADR 0043](0043-themes-as-palettes-edited-on-the-settings-page.md) on the dark palettes of the built-in themes. Amended by [ADR 0067](0067-a-larger-clearer-interface.md): the dark lines lie 9.5 to 10 % above the color under the pointer and `--line-1` keeps 80 % of them, and True Dark has lighter fields, lines and secondary text.
 
 ## Date
 
