@@ -65,7 +65,7 @@ Some protections belong to the kernel, not to a module, so they can never be swi
 
 - Every channel is a contract in `shared/contracts` with a request schema, a response schema and the capability allowed to use it.
 - `IpcRouter` in the browser process checks, in this order: that the sender is one of Astela's own views (a registered shell, overlay or internal page, with an `app://` origin, in the top-level frame), that the view holds the required capability, that the payload matches the schema, and that the per-channel rate limit is respected. Anything invalid is dropped and logged locally.
-- Each preload of the browser's own views exposes only `invoke(channel, payload)` and `subscribe(event)`, and only for the channels its view type may use. A typed client is generated from the contracts. The frame preload of web pages exposes nothing to the page; its messages are checked by the browser's own listeners, not by the `IpcRouter` ([IPC](ipc.md#the-frame-preload)).
+- Each preload of the browser's own views exposes only `invoke(channel, payload)` and `on(event, listener)`, and only for the channels its view type may use. A typed client generated from the contracts is planned ([IPC](ipc.md#implementation-status)). The frame preload of web pages exposes nothing to the page; its messages are checked by the browser's own listeners, not by the `IpcRouter` ([IPC](ipc.md#the-frame-preload)).
 - The browser's own views use no synchronous IPC; the frame preload of web pages has two synchronous channels, `blocker.frame` and `page.prompt`, because page scripts wait for their answers ([IPC](ipc.md#no-synchronous-ipc)). State flows from the browser process to the UI as a snapshot followed by patches, batched once per frame.
 
 See [IPC](ipc.md) for the full design.
