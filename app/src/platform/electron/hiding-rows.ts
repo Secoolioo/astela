@@ -1,6 +1,7 @@
 import { screen } from 'electron';
 import {
   peekTime,
+  pointerOverRows,
   rowsHiding,
   sameHiding,
   siteOfPage,
@@ -16,9 +17,11 @@ import type { HidingRows, Insets, RowHoldsOfShell, WindowHost } from './browser-
  * row of the shell; while they show, the shell lies above the page, cut to the height of its
  * rows, so the page neither moves nor changes its size. On macOS, the three buttons of the
  * window hide and show with the rows. Over a region of the rows that moves the window, the shell
- * gets no events of the pointer, as if the pointer had left it: there, the browser asks the
- * system where the pointer is. The shell goes below the pages again only once it drew the rows
- * hidden, which move no window, and rows that hide never keep the keys from the page.
+ * gets no events of the pointer, as if the pointer had left it, and neither where the window
+ * takes the pointer from the title row, as the frame of a window that is not maximized does in
+ * a strip at its top, where it resizes the window: there, the browser asks the system where the
+ * pointer is. The shell goes below the pages again only once it drew the rows hidden, which
+ * move no window, and rows that hide never keep the keys from the page.
  * @param host - What the code uses of the window.
  */
 export function hidingRows(host: WindowHost): HidingRows {
@@ -30,9 +33,12 @@ class RowsOfWindow implements HidingRows {
   hiding: RowsHiding | null;
   /** Whether the pointer is over the rows, as the shell last told. */
   private pointer = false;
+  /** Whether the window took the pointer from the title row, as the shell last told. */
+  private taken = false;
   /**
    * Checks where the pointer is while the shell lost it over the rows that show, as over a
-   * region that moves the window, until the pointer left them.
+   * region that moves the window, or once the window took it from the title row, until the
+   * pointer left them.
    */
   private cursorTimer: ReturnType<typeof setTimeout> | undefined;
   /** How often the browser asked since the shell lost the pointer. */
@@ -135,14 +141,18 @@ class RowsOfWindow implements HidingRows {
     }
   }
 
-  hold({ pointer, focus, hidden }: RowHoldsOfShell): void {
+  hold({ pointer, focus, hidden, taken }: RowHoldsOfShell): void {
     const left = this.focus && !focus;
     const lost = this.pointer && !pointer;
+    // The window took the pointer from the title row and kept it for as long as the title row
+    // needs to show the rows: they show while the system's pointer is over what stays of them.
+    const took = taken && !this.taken;
     this.pointer = pointer;
     this.focus = focus;
     this.drawnHidden = hidden;
-    if (pointer || this.hiding?.shown !== true) this.stopCursor();
-    else if (lost && this.cursorOverRows()) {
+    this.taken = taken;
+    if (pointer || (this.hiding?.shown !== true && !took)) this.stopCursor();
+    else if ((lost || took) && this.cursorOverRows()) {
       this.cursorChecks = 0;
       this.followCursor();
     }
@@ -185,14 +195,13 @@ class RowsOfWindow implements HidingRows {
 
   /**
    * Whether the system's pointer is over the rows while they show, which are as wide as the
-   * window's content, at its top.
+   * window's content, at its top, or over what stays of them while they hide.
    */
   private cursorOverRows(): boolean {
     const base = this.host.window.window;
-    if (this.hiding?.shown !== true || base.isDestroyed()) return false;
-    const { x, y } = screen.getCursorScreenPoint();
-    const area = base.getContentBounds();
-    return x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + this.rowsHeight;
+    if (this.hiding === null || base.isDestroyed()) return false;
+    const point = screen.getCursorScreenPoint();
+    return pointerOverRows(point, base.getContentBounds(), this.hiding, this.rowsHeight);
   }
 
   /**

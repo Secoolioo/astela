@@ -404,12 +404,15 @@ export interface WindowHost {
 
 /**
  * What holds rows that hide open in the shell: the pointer over them, and the focus in one of
- * their controls; and whether the shell drew them hidden, so that they move no window.
+ * their controls; whether the shell drew them hidden, so that they move no window; and whether
+ * the window took the pointer from their title row for as long as the pointer shows them there,
+ * as the frame of a window that is not maximized does in a strip at its top.
  */
 export interface RowHoldsOfShell {
   readonly pointer: boolean;
   readonly focus: boolean;
   readonly hidden: boolean;
+  readonly taken: boolean;
 }
 
 /**

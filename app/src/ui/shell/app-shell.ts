@@ -8,7 +8,7 @@ import { connectionKind, type ConnectionKind } from '../../shared/connection.ts'
 import { newTabUrl } from '../../shared/internal-pages.ts';
 import type { PopoverAnchor } from '../../shared/ipc/overlay-anchor.ts';
 import type { BarItem, ShellState, TabView } from '../../shared/ipc/shell-contracts.ts';
-import { controlsRoom } from '../../shared/window-controls.ts';
+import { controlsRoom, windowTookPointer } from '../../shared/window-controls.ts';
 import {
   clampRatio,
   ratioAt,
@@ -1396,6 +1396,11 @@ export class AppShell extends LitElement {
   private rowFocus = false;
   /** Whether the shell drew rows that hide hidden a frame ago, so that they move no window. */
   private rowsDrawnHidden = false;
+  /**
+   * Whether the window took the pointer from the title row of rows that hide, and kept it for as
+   * long as the title row needs to show them, until the pointer reaches the shell again.
+   */
+  private rowTaken = false;
   /** The frames that the shell waits for before it tells that it drew the rows hidden. */
   private drawnFrame: number | undefined;
   /** What holds rows that hide open, and how the shell drew them, as the browser last heard it. */
@@ -1403,7 +1408,8 @@ export class AppShell extends LitElement {
     readonly pointer: boolean;
     readonly focus: boolean;
     readonly hidden: boolean;
-  } = { pointer: false, focus: false, hidden: false };
+    readonly taken: boolean;
+  } = { pointer: false, focus: false, hidden: false, taken: false };
   /** Shows the rows once the pointer stayed on the title row, or hides them once it left. */
   private rowsTimer: ReturnType<typeof setTimeout> | undefined;
   /** Whether Escape brought back the address of the page in the address bar, until it changes. */
@@ -1897,8 +1903,10 @@ export class AppShell extends LitElement {
    * the page. Every web page names its site there, also an empty page or one that a site made
    * itself, with a globe where the connection has no icon. The pointer that reaches it shows
    * the rows: at once on the edge, and after a moment on the title row, which the pointer
-   * crosses on its way to the window controls. It moves no window, as a region that moves the
-   * window gets no events of the pointer; the free room of the rows that it shows does.
+   * crosses on its way to the window controls, also in the strip at the top of a window that is
+   * not maximized, where the frame of the window takes the pointer to resize the window and the
+   * browser asks the system where it is. It moves no window, as a region that moves the window
+   * gets no events of the pointer; the free room of the rows that it shows does.
    */
   private renderReveal(rest: 'edge' | 'title'): TemplateResult {
     const tab = this.active;
@@ -4023,6 +4031,7 @@ export class AppShell extends LitElement {
       clearTimeout(this.rowsTimer);
       this.rowsTimer = undefined;
       this.rowPointer = false;
+      this.rowTaken = false;
     } else {
       this.style.setProperty('--reveal-height', `${String(hiding.height)}px`);
     }
@@ -4046,22 +4055,41 @@ export class AppShell extends LitElement {
     }, titleRowDwell);
   };
 
-  /** The pointer left the title row before the rows showed. */
-  private readonly onRevealLeave = (): void => {
+  /**
+   * The pointer left the title row before the rows showed. Where the shell lost it within the
+   * row, between the window controls, the window took it, as the frame of a window that is not
+   * maximized does in a strip at its top, where it resizes the window, and the shell gets no
+   * more events of the pointer: once the pointer would have shown the rows, the browser asks
+   * the system whether it is still there.
+   */
+  private readonly onRevealLeave = (event: PointerEvent): void => {
     if (this.rowPointer) return;
     clearTimeout(this.rowsTimer);
     this.rowsTimer = undefined;
+    const controls = this.windowControls;
+    const free = controls?.visible === true ? controls.getTitlebarAreaRect() : undefined;
+    if (free === undefined || !windowTookPointer({ x: event.clientX, y: event.clientY }, free)) {
+      return;
+    }
+    this.rowsTimer = setTimeout(() => {
+      this.rowsTimer = undefined;
+      this.holdRows({ taken: true });
+    }, titleRowDwell);
   };
 
   /**
-   * The pointer reached the rows while they show: it holds them, also where something else
-   * showed them, such as the moment after another site, and keeps those that it held.
+   * The pointer reached the shell, back from where the window took it, if it did. While the rows
+   * show, it holds them, also where something else showed them, such as the moment after another
+   * site, and keeps those that it held.
    */
   private readonly onShellEnter = (): void => {
-    if (this.state.layout.hiding?.shown !== true) return;
+    if (this.state.layout.hiding?.shown !== true) {
+      this.holdRows({ taken: false });
+      return;
+    }
     clearTimeout(this.rowsTimer);
     this.rowsTimer = undefined;
-    this.holdRows({ pointer: true });
+    this.holdRows({ pointer: true, taken: false });
   };
 
   /**
@@ -4125,15 +4153,20 @@ export class AppShell extends LitElement {
     });
   }
 
-  /** Changes what holds rows that hide open in the shell, and how the shell drew them. */
+  /**
+   * Changes what holds rows that hide open in the shell, how the shell drew them, and whether
+   * the window took the pointer from their title row.
+   */
   private holdRows(change: {
     readonly pointer?: boolean;
     readonly focus?: boolean;
     readonly hidden?: boolean;
+    readonly taken?: boolean;
   }): void {
     this.rowPointer = change.pointer ?? this.rowPointer;
     this.rowFocus = change.focus ?? this.rowFocus;
     this.rowsDrawnHidden = change.hidden ?? this.rowsDrawnHidden;
+    this.rowTaken = change.taken ?? this.rowTaken;
     this.sendHolds();
   }
 
@@ -4144,12 +4177,14 @@ export class AppShell extends LitElement {
       pointer: hiding && this.rowPointer,
       focus: hiding && this.rowFocus,
       hidden: hiding && this.rowsDrawnHidden,
+      taken: hiding && this.rowTaken,
     };
     const sent = this.sentHolds;
     if (
       holds.pointer === sent.pointer &&
       holds.focus === sent.focus &&
-      holds.hidden === sent.hidden
+      holds.hidden === sent.hidden &&
+      holds.taken === sent.taken
     )
       return;
     this.sentHolds = holds;

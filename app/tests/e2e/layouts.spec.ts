@@ -472,6 +472,85 @@ test('keeps the rows that show while the pointer is over their free room, which 
   }
 });
 
+test('shows the hidden rows where the window takes the pointer from the top of the title row', async () => {
+  test.skip(mac, 'macOS keeps an edge of the rows, without a title row');
+  const browser = await launch([], { settings: { ...zen, 'contentBlocker.enabled': false } });
+  try {
+    await open(browser, `${server.origin}/rows.html`);
+    const page = await waitForPage(browser, (url) => url.endsWith('/rows.html'));
+    await page.waitForLoadState('load');
+    const shown = async (): Promise<boolean | undefined> =>
+      (await shellState(browser.shell)).layout.hiding?.shown;
+    await expect.poll(shown, { timeout: 10_000 }).toBe(false);
+    // A point on the window controls, beside the part of the title row that they leave free.
+    const controls = await browser.shell.evaluate(() => {
+      const overlay = Reflect.get(navigator, 'windowControlsOverlay') as {
+        getTitlebarAreaRect(): DOMRect;
+      };
+      const free = overlay.getTitlebarAreaRect();
+      const x = free.x > 0 ? free.x / 2 : (free.right + innerWidth) / 2;
+      return { x: Math.round(x), y: Math.round(free.height / 2) };
+    });
+    /**
+     * The pointer reaches the title row, and the shell loses it at once at a point, before the
+     * title row would show the rows, while the system's pointer is at another point. The frame
+     * of a window that is not maximized takes the pointer from the top of the title row, where
+     * it resizes the window: the shell gets `pointerleave` there and no more events.
+     */
+    const lose = async (
+      at: { readonly x: number; readonly y: number },
+      cursor: { readonly x: number; readonly y: number } = at,
+    ): Promise<void> => {
+      await cursorAt(browser, cursor.x, cursor.y);
+      await browser.main.evaluate(({ webContents }, point) => {
+        const shell = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().startsWith('app://shell'));
+        shell?.sendInputEvent({ type: 'mouseMove', x: 300, y: 20 });
+        shell?.sendInputEvent({ type: 'mouseLeave', x: point.x, y: point.y });
+      }, at);
+    };
+    // The shell records when it shows the rows, also for a moment between two looks at the state.
+    await browser.shell.evaluate(() => {
+      const host = document.querySelector('app-shell');
+      if (!(host instanceof HTMLElement)) return;
+      new MutationObserver(() => {
+        if (host.dataset['rows'] === 'revealed') Reflect.set(window, 'revealed', true);
+      }).observe(host, { attributes: true, attributeFilter: ['data-rows'] });
+    });
+    /**
+     * Whether the rows do not show at all when the shell loses the pointer at a point, until a
+     * while after the pointer would have shown them.
+     */
+    const staysHidden = async (
+      at: { readonly x: number; readonly y: number },
+      cursor: { readonly x: number; readonly y: number } = at,
+    ): Promise<boolean> => {
+      await browser.shell.evaluate(() => Reflect.set(window, 'revealed', false));
+      await lose(at, cursor);
+      await new Promise((done) => setTimeout(done, 1000));
+      return browser.shell.evaluate(() => Reflect.get(window, 'revealed') !== true);
+    };
+    // Two times, as the shell has the pointer again in between: the rows show while the pointer
+    // stays in the strip at the top, and hide once it is over the page.
+    for (const time of [1, 2]) {
+      await lose({ x: 300, y: 2 });
+      await expect.poll(shown, { message: `time ${String(time)}` }).toBe(true);
+      await new Promise((done) => setTimeout(done, 1000));
+      expect(await shown()).toBe(true);
+      await cursorAt(browser, 300, 300);
+      await expect.poll(shown).toBe(false);
+    }
+    // The pointer that leaves the window through its top, or goes to the window controls, leaves
+    // the rows hidden, and so does a pointer that left the strip before they would show.
+    expect(await staysHidden({ x: 300, y: -20 })).toBe(true);
+    expect(await staysHidden(controls)).toBe(true);
+    expect(await staysHidden({ x: 300, y: 2 }, { x: 300, y: -20 })).toBe(true);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('keeps the hidden rows from moving the window and from taking the clicks of the page', async () => {
   const browser = await launch([], { settings: { ...zen, 'contentBlocker.enabled': false } });
   try {

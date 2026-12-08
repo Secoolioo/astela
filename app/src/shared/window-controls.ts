@@ -34,3 +34,26 @@ export function controlsRoom(
   const end = Math.max(0, Math.round(overlay.viewport - overlay.x - overlay.width));
   return { side: start > 0 && end > 0 ? 'both' : start > 0 ? 'start' : 'end', start, end };
 }
+
+/**
+ * Whether the window took the pointer from the title row of rows that hide, by the point where
+ * the shell lost it: a point of the part of the row that the window controls leave free. There,
+ * the frame of a window on Windows or Linux that is not maximized resizes the window from a
+ * strip at its top, 5 px high on Linux, and the shell gets no events of the pointer, as if it
+ * had left; a pointer that leaves the window, goes to the window controls or to the page leaves
+ * the shell elsewhere.
+ * @param point - Where the shell lost the pointer, in CSS pixels.
+ * @param free - The part of the title row that the window controls leave free, which the
+ *   Window Controls Overlay API calls the title bar area: as high as the row.
+ */
+export function windowTookPointer(
+  point: { readonly x: number; readonly y: number },
+  free: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): boolean {
+  return (
+    point.x >= free.x &&
+    point.x < free.x + free.width &&
+    point.y >= free.y &&
+    point.y < free.y + free.height
+  );
+}

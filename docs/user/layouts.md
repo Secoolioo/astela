@@ -29,7 +29,7 @@ The address bar goes next to the tabs only while the tabs are at the top. With t
 
 The tabs and the toolbar show over the page, which neither moves nor changes its size:
 
-- when the pointer reaches the edge at the top, or rests on the title row for a moment; they stay while the pointer is over them, and hide a moment after it left them;
+- when the pointer reaches the edge at the top, or rests on the title row for a moment; they stay while the pointer is over them, and hide a moment after it left them. In a window that is not maximized, the topmost pixels of the title row can resize the window, depending on the system; there, the rows show as well when the pointer comes from below, but not when it comes straight from above the window;
 - while the address bar has the keyboard focus, after `Ctrl+L`, `Alt+D` or `F6` (`Command+L` on macOS), or another of their controls after `Tab`; a button that you click keeps them only while the pointer stays;
 - while the find bar is open, after `Ctrl+F` (`Command+F`);
 - while a menu or popover of the toolbar or the tabs is open, such as the browser menu after `F10` or `Alt` alone on Windows and Linux, the bookmark star, the content blocker, the downloads, the workspaces, the popover of a group or the menu of a tab;

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   peekTime,
+  pointerOverRows,
   rowsHiding,
   sameHiding,
   siteOfPage,
   type RowHolds,
+  type RowsHiding,
   type TopRowsInput,
 } from '../windows/top-rows.ts';
 
@@ -104,6 +106,30 @@ describe('rowsHiding', () => {
 
   it('shows the rows for a moment of one and a half seconds', () => {
     expect(peekTime).toBe(1500);
+  });
+});
+
+describe('pointerOverRows', () => {
+  /** The content of a window at 100, 50 on the screen, 800 px wide. */
+  const content = { x: 100, y: 50, width: 800, height: 600 };
+  /** Rows of 80 px that hide and keep a title row of 44 px, or show. */
+  const hidden: RowsHiding = { shown: false, rest: 'title', height: 44 };
+  const shown: RowsHiding = { ...hidden, shown: true };
+  /** Which of the points 50 px into the content, at the heights given, are over the rows. */
+  const over = (hiding: RowsHiding, ys: readonly number[]): boolean[] =>
+    ys.map((y) => pointerOverRows({ x: 150, y }, content, hiding, 80));
+  /** Whether the point at a place across the content, 2 px below its top, is over hidden rows. */
+  const at = (x: number): boolean => pointerOverRows({ x, y: 52 }, content, hidden, 80);
+
+  it('takes the rows while they show, and what stays of them while they hide', () => {
+    expect(over(shown, [49, 50, 93, 94, 129, 130])).toEqual([false, true, true, true, true, false]);
+    // The strip at the top of a window that is not maximized lies within the title row.
+    const ys = [49, 50, 52, 93, 94, 129];
+    expect(over(hidden, ys)).toEqual([false, true, true, true, false, false]);
+  });
+
+  it('takes only the width of the content', () => {
+    expect([99, 100, 899, 900].map(at)).toEqual([false, true, true, false]);
   });
 });
 

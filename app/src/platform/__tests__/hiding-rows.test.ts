@@ -196,7 +196,7 @@ describe('hidingRows', () => {
     expect(names(stack)).toEqual(['a', 'shell']);
     expect(rows.hiding).toEqual({ shown: false, rest: 'title', height: 44 });
     calls.length = 0;
-    rows.hold({ pointer: false, focus: false, hidden: true });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: false });
     // The page goes above the shell before the shell grows again.
     expect(calls).toEqual(['top a', 'overlay', 'bounds 600']);
     expect(names(stack)).toEqual(['shell', 'a']);
@@ -208,12 +208,12 @@ describe('hidingRows', () => {
     const { rows, state, calls, shellEvents } = windowOf();
     rows.layout(800, 600, insets);
     vi.advanceTimersByTime(1500);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(true);
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     // The focus in the shell holds them only while the shell has the focus of the window.
-    rows.hold({ pointer: false, focus: true, hidden: false });
+    rows.hold({ pointer: false, focus: true, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     state.shellFocused = true;
     shellEvents.get('focus')?.();
@@ -228,23 +228,23 @@ describe('hidingRows', () => {
     const { rows, state, calls } = windowOf({ shellFocused: true });
     const focused = (): number => calls.filter((call) => call === 'page focused').length;
     rows.layout(800, 600, insets);
-    rows.hold({ pointer: false, focus: true, hidden: false });
+    rows.hold({ pointer: false, focus: true, hidden: false, taken: false });
     vi.advanceTimersByTime(1500);
     expect(rows.hiding?.shown).toBe(true);
     // The focus leaves the controls, and the rows hide: the page gets the keys once.
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     expect(focused()).toBe(1);
     // Also while the pointer holds the rows.
-    rows.hold({ pointer: true, focus: true, hidden: false });
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: true, hidden: false, taken: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(true);
     expect(focused()).toBe(2);
     // Not while another window has the focus, nor when nothing left.
     state.windowFocused = false;
-    rows.hold({ pointer: false, focus: true, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: true, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(focused()).toBe(2);
   });
 
@@ -253,23 +253,23 @@ describe('hidingRows', () => {
     const { rows, state, calls } = windowOf({ shellFocused: true });
     const focused = (): number => calls.filter((call) => call === 'page focused').length;
     rows.layout(800, 600, insets);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(1500);
     expect(focused()).toBe(0);
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     expect(focused()).toBe(1);
     // Rows that hide while the shell does not have the focus leave it where it is.
     state.shellFocused = false;
-    rows.hold({ pointer: true, focus: false, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     expect(focused()).toBe(1);
     // Nor do rows that hide over a problem, which the shell shows.
     state.shellFocused = true;
     state.problem = { kind: 'crashed' };
-    rows.hold({ pointer: true, focus: false, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(focused()).toBe(1);
   });
 
@@ -279,7 +279,7 @@ describe('hidingRows', () => {
     vi.advanceTimersByTime(1500);
     expect(names(stack)).toEqual(['a', 'shell']);
     // The shell drew the rows hidden: the page goes above it.
-    rows.hold({ pointer: false, focus: false, hidden: true });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: false });
     expect(names(stack)).toEqual(['shell', 'a']);
     // What the shell drew before the rows showed again counts for nothing once they hide.
     state.find = true;
@@ -298,9 +298,9 @@ describe('hidingRows', () => {
     expect(names(stack)).toEqual(['shell', 'a']);
     expect(calls).toEqual(['top a', 'overlay', 'bounds 600']);
     // Rows that show again before the shell drew them hidden keep the shell above the page.
-    rows.hold({ pointer: true, focus: false, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(250);
     expect(names(stack)).toEqual(['a', 'shell']);
   });
@@ -395,7 +395,7 @@ describe('hidingRows', () => {
   it('never shows the rows over a page in full screen', () => {
     const { rows, state, stack } = windowOf({ covering: 1 });
     rows.layout(800, 600, insets);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     expect(names(stack)).toEqual(['shell', 'a']);
     state.covering = undefined;
@@ -410,14 +410,14 @@ describe('hidingRows', () => {
     rows.layout(800, 600, insets);
     expect(names(stack)).toEqual(['a', 'b', 'shell']);
     vi.advanceTimersByTime(1500);
-    rows.hold({ pointer: false, focus: false, hidden: true });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: false });
     // Both pages go back above the shell, from left to right.
     expect(names(stack)).toEqual(['shell', 'a', 'b']);
     // Only a raised shell goes back above a page that the window attaches.
     stack.push({ name: 'c' });
     rows.attached();
     expect(names(stack)).toEqual(['shell', 'a', 'b', 'c']);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     stack.push({ name: 'd' });
     rows.attached();
     expect(names(stack).at(-1)).toBe('shell');
@@ -427,16 +427,16 @@ describe('hidingRows', () => {
     const { rows, calls, close } = windowOf();
     rows.layout(800, 600, insets);
     vi.advanceTimersByTime(1500);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     // The shell loses the pointer over the free room of its rows, 20 px below their top.
     Object.assign(cursor, { x: 500, y: 70 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(true);
     vi.advanceTimersByTime(1000);
     expect(rows.hiding?.shown).toBe(true);
     // A change of the focus keeps the rows while the pointer stays.
-    rows.hold({ pointer: false, focus: true, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: true, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(200);
     expect(rows.hiding?.shown).toBe(true);
     // Below the rows of 80 px, the pointer is over the page: the rows hide.
@@ -446,24 +446,24 @@ describe('hidingRows', () => {
     vi.advanceTimersByTime(1);
     expect(rows.hiding?.shown).toBe(false);
     // Nor do they wait for the pointer when it left them, as beside the window.
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     Object.assign(cursor, { x: 50, y: 70 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     // The shell that gets the pointer again tells by itself when it leaves.
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     Object.assign(cursor, { x: 500, y: 70 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     Object.assign(cursor, { x: 500, y: 300 });
     vi.advanceTimersByTime(1000);
     expect(rows.hiding?.shown).toBe(true);
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(rows.hiding?.shown).toBe(false);
     // A closed window stops asking.
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     Object.assign(cursor, { x: 500, y: 70 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     calls.length = 0;
     close();
     Object.assign(cursor, { x: 500, y: 300 });
@@ -475,10 +475,10 @@ describe('hidingRows', () => {
     const { rows, stack } = windowOf({ insets: { ...insets, top: 40 } });
     rows.layout(800, 600, { ...insets, top: 40 });
     vi.advanceTimersByTime(1500);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(names(stack)).toEqual(['shell', 'a']);
     Object.assign(cursor, { x: 500, y: 80 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(1000);
     expect(rows.hiding?.shown).toBe(true);
     // 40 px below the top of the content, the pointer is over the page.
@@ -491,13 +491,70 @@ describe('hidingRows', () => {
     const { rows } = windowOf();
     rows.layout(800, 600, insets);
     vi.advanceTimersByTime(1500);
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     Object.assign(cursor, { x: 500, y: 70 });
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(9800);
     expect(rows.hiding?.shown).toBe(true);
     vi.advanceTimersByTime(200);
     expect(rows.hiding?.shown).toBe(false);
+  });
+
+  it('shows the rows while the pointer of the system stays where the window took it from the title row', () => {
+    const { rows } = windowOf();
+    rows.layout(800, 600, insets);
+    vi.advanceTimersByTime(1500);
+    cursor.asked = 0;
+    // The frame of a window that is not maximized took the pointer at the top of the title
+    // row, 2 px below the top of the content, where it resizes the window.
+    Object.assign(cursor, { x: 500, y: 52 });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: true });
+    expect(rows.hiding?.shown).toBe(true);
+    expect(cursor.asked).toBe(1);
+    // The rows stay while the pointer stays there, or goes on over them.
+    vi.advanceTimersByTime(1000);
+    expect(rows.hiding?.shown).toBe(true);
+    Object.assign(cursor, { x: 500, y: 120 });
+    vi.advanceTimersByTime(200);
+    expect(rows.hiding?.shown).toBe(true);
+    // Over the page, they hide.
+    Object.assign(cursor, { x: 500, y: 130 });
+    vi.advanceTimersByTime(200);
+    expect(rows.hiding?.shown).toBe(false);
+    // Only a new word of the shell makes the browser ask again.
+    cursor.asked = 0;
+    Object.assign(cursor, { x: 500, y: 52 });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: true });
+    expect(cursor.asked).toBe(0);
+    expect(rows.hiding?.shown).toBe(false);
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: true, taken: true });
+    expect(cursor.asked).toBe(1);
+    expect(rows.hiding?.shown).toBe(true);
+    // The shell that gets the pointer again holds the rows itself.
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
+    Object.assign(cursor, { x: 500, y: 300 });
+    vi.advanceTimersByTime(1000);
+    expect(rows.hiding?.shown).toBe(true);
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
+    expect(rows.hiding?.shown).toBe(false);
+  });
+
+  it('leaves the rows hidden when the pointer left what stays of them before the window told', () => {
+    const { rows } = windowOf();
+    rows.layout(800, 600, insets);
+    vi.advanceTimersByTime(1500);
+    cursor.asked = 0;
+    // Above the window, and on the page right below the title row of 44 px.
+    for (const y of [40, 94]) {
+      Object.assign(cursor, { x: 500, y });
+      rows.hold({ pointer: false, focus: false, hidden: true, taken: true });
+      expect(rows.hiding?.shown).toBe(false);
+      rows.hold({ pointer: false, focus: false, hidden: true, taken: false });
+    }
+    vi.advanceTimersByTime(1000);
+    expect(rows.hiding?.shown).toBe(false);
+    expect(cursor.asked).toBe(2);
   });
 
   it('asks the system nothing while the rows hide or the shell has the pointer', () => {
@@ -506,12 +563,12 @@ describe('hidingRows', () => {
     vi.advanceTimersByTime(1500);
     cursor.asked = 0;
     Object.assign(cursor, { x: 500, y: 70 });
-    rows.hold({ pointer: false, focus: true, hidden: false });
-    rows.hold({ pointer: false, focus: false, hidden: false });
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: true, hidden: false, taken: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     vi.advanceTimersByTime(1000);
     expect(cursor.asked).toBe(0);
-    rows.hold({ pointer: false, focus: false, hidden: false });
+    rows.hold({ pointer: false, focus: false, hidden: false, taken: false });
     expect(cursor.asked).toBe(1);
   });
 
@@ -545,7 +602,7 @@ describe('hidingRows on macOS', () => {
     vi.advanceTimersByTime(1500);
     expect(calls.filter((call) => call.startsWith('buttons'))).toEqual(['buttons hidden']);
     calls.length = 0;
-    rows.hold({ pointer: true, focus: false, hidden: false });
+    rows.hold({ pointer: true, focus: false, hidden: false, taken: false });
     expect(calls.filter((call) => call.startsWith('buttons'))).toEqual([
       'buttons shown',
       'buttons at 14 15',

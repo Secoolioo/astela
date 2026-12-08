@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlsRoom } from '../window-controls.ts';
+import { controlsRoom, windowTookPointer } from '../window-controls.ts';
 
 describe('controlsRoom', () => {
   it('keeps the side and the room of the browser process until the window tells where', () => {
@@ -36,5 +36,27 @@ describe('controlsRoom', () => {
       start: 0,
       end: 0,
     });
+  });
+});
+
+describe('windowTookPointer', () => {
+  /** A title row of 44 px whose window controls take 138 px at its end, in a shell of 1280 px. */
+  const free = { x: 0, y: 0, width: 1142, height: 44 };
+  /** The same title row on a Linux desktop that puts window controls at both of its ends. */
+  const both = { x: 38, y: 0, width: 1172, height: 44 };
+
+  it('sees the window take the pointer within the title row, between the window controls', () => {
+    // The strip at the top of a window that is not maximized, where its frame resizes it.
+    for (const y of [0, 2, 4]) expect(windowTookPointer({ x: 300, y }, free)).toBe(true);
+    expect(windowTookPointer({ x: 38, y: 2 }, both)).toBe(true);
+    expect(windowTookPointer({ x: 1209, y: 2 }, both)).toBe(true);
+  });
+
+  it('lets the pointer go that leaves the window, goes to the window controls or to the page', () => {
+    expect(windowTookPointer({ x: 300, y: -1 }, free)).toBe(false);
+    expect(windowTookPointer({ x: 1142, y: 2 }, free)).toBe(false);
+    expect(windowTookPointer({ x: 1200, y: 20 }, free)).toBe(false);
+    expect(windowTookPointer({ x: 300, y: 44 }, free)).toBe(false);
+    expect(windowTookPointer({ x: 37, y: 2 }, both)).toBe(false);
   });
 });
