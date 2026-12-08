@@ -6,7 +6,12 @@ import {
 import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { noAppRegionCss } from '../shared/app-region.ts';
 import { scriptletWorld } from '../shared/isolated-worlds.ts';
-import { guardCredentials, watchKeySystems, type SecurityKeyReport } from './page-world.ts';
+import {
+  givePrompt,
+  guardCredentials,
+  watchKeySystems,
+  type SecurityKeyReport,
+} from './page-world.ts';
 import { startOver, watchTabOut } from './tab-out.ts';
 
 /**
@@ -104,28 +109,17 @@ const askPrompt = (message: string, value: string): string | null => {
 };
 
 /**
- * Puts that `prompt()` in the page's own world in place of Electron's, which only throws. A
- * document without a preload, such as an iframe of `about:blank`, keeps Electron's (ADR 0060).
+ * Puts that `prompt()` in the page's own world in place of Electron's, which only throws, and
+ * with `children` also in the same-origin frames without a preload that the page reaches through
+ * their frame element (`givePrompt`, ADR 0060).
  */
-const installPrompt = (): void => {
-  contextBridge.executeInMainWorld({
-    func: (ask: (message: string, value: string) => string | null) => {
-      const prompt = (message: unknown = '', value: unknown = ''): string | null =>
-        ask(String(message), String(value));
-      Object.defineProperty(window, 'prompt', {
-        value: prompt,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    },
-    args: [askPrompt],
-  });
+const installPrompt = (children: boolean): void => {
+  contextBridge.executeInMainWorld({ func: givePrompt, args: [askPrompt, children] });
 };
-installPrompt();
+installPrompt(true);
 // Electron sets its own prompt() again in an iframe after the preload ran, before the document.
 const preloadEvents: NodeJS.EventEmitter = process;
-preloadEvents.once('document-start', installPrompt);
+preloadEvents.once('document-start', () => installPrompt(false));
 
 /**
  * Tells the browser of a click that gave the page an activation, as the frame knows it, so that
