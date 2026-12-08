@@ -46,7 +46,7 @@ Your organization can turn the offer off with the policy `PasswordManagerEnabled
 
 **Import…** reads a CSV file that another browser exported. In Chrome, Edge, Brave, Vivaldi and Opera, export from the password manager in their settings; Firefox exports from **Passwords** with **Export Logins…**; Safari from **File → Export → Passwords**. Astela reads the files of all of them, and only the addresses that start with `http://` or `https://`.
 
-- A password for a site and user name that Astela holds already **updates** that entry instead of making a second one. It takes the new password, keeps its note when the file has none, and keeps the earlier date of creation and of last use.
+- A password for a site and user name that Astela holds already **updates** that entry instead of making a second one. It takes the new password, keeps its note when the file has none, and keeps the earlier date of creation and the later date of last use.
 - What the import adds or changes counts as changed at the time of the import, whatever dates the file gives, so [clearing browsing data](#clearing-browsing-data) for a time range removes what you imported in it. Of the dates that a file of Firefox gives, Astela keeps those of creation and last use.
 - When a site and user name come more than once in the file, the last line counts, and the others are skipped.
 - Lines whose address is not a website, such as Android apps, and lines without a password are skipped.

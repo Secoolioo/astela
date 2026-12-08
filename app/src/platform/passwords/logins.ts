@@ -188,7 +188,8 @@ export function entryKey(fields: Pick<PasswordFields, 'origin' | 'username'>): s
 /**
  * Merges imported passwords into the saved ones. A password for a site and user name that the
  * vault holds already updates that entry instead of making a second one: it takes the new
- * password, keeps its note when the file has none, and keeps the earlier creation and use.
+ * password, keeps its note when the file has none, and keeps the earlier creation and the
+ * later use.
  * Of the lines of the file for the same site and user name, the last one counts, and the others
  * are counted as repeated. Every entry that the import adds or changes is marked as changed now.
  * @param saved - The entries of the vault.
