@@ -239,6 +239,7 @@ describe('createPolicyProviders', () => {
         return text === undefined ? undefined : new TextEncoder().encode(text);
       },
       listDir: (path) => (path.endsWith('/managed') ? ['a.json'] : undefined),
+      exists: (path) => path.endsWith('/managed'),
       tempFile: (name) => name,
       remove: () => undefined,
     });

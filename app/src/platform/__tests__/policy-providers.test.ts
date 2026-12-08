@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -148,14 +148,20 @@ class FakeIo implements PolicyIo {
   ): Promise<{ status: number | null; stdout: string }> {
     return Promise.resolve(this.run(command, args));
   }
+  /** Paths that exist but cannot be read, such as a folder without access or a broken link. */
+  readonly unreadable = new Set<string>();
   readFile(path: string): Uint8Array | undefined {
-    return this.files.get(path);
+    return this.unreadable.has(path) ? undefined : this.files.get(path);
   }
   listDir(path: string): string[] | undefined {
+    if (this.unreadable.has(path)) return undefined;
     const names = [...this.files.keys()]
       .filter((f) => f.startsWith(`${path}/`))
       .map((f) => f.slice(path.length + 1));
     return names.length > 0 ? names : undefined;
+  }
+  exists(path: string): boolean {
+    return this.unreadable.has(path) || this.files.has(path) || this.listDir(path) !== undefined;
   }
   tempFile(name: string): string {
     return `/tmp/${name}`;
@@ -195,8 +201,39 @@ describe('WindowsRegistryPolicyProvider', () => {
     const io = new FakeIo();
     io.outputs[`${reg} export HKLM`] = { status: 0, stdout: '' };
     expect((await new WindowsRegistryPolicyProvider(io, root).load()).errors).toEqual([
-      { source: 'HKLM', message: 'The registry export was not written' },
+      { source: 'HKLM', message: 'The registry export was not written', unread: true },
     ]);
+  });
+
+  it('keeps the values of a hive whose export failed, ran out of time or did not start', async () => {
+    const io = new FakeIo();
+    // Exit code 1 is a key that does not exist; null is a timeout or a program that did not
+    // start.
+    io.outputs[`${reg} export HKLM`] = { status: null, stdout: '' };
+    io.outputs[`${reg} export HKCU`] = { status: 5, stdout: '' };
+    expect((await new WindowsRegistryPolicyProvider(io, root).load()).errors).toEqual([
+      { source: 'HKLM', message: 'reg.exe could not export the key', unread: true },
+      { source: 'HKCU', message: 'reg.exe could not export the key', unread: true },
+    ]);
+    io.outputs = {};
+    expect(await new WindowsRegistryPolicyProvider(io, root).load()).toEqual({
+      values: [],
+      errors: [],
+    });
+  });
+
+  it('reads the export when a virus scanner holds it, so that it cannot be removed', async () => {
+    const io = new FakeIo();
+    io.outputs[`${reg} export HKLM\\${root}`] = {
+      status: 0,
+      stdout: '',
+      writes: encodeUtf16(registryExport),
+    };
+    io.remove = () => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    };
+    const { values } = await new WindowsRegistryPolicyProvider(io, root).load();
+    expect(values.length).toBeGreaterThan(0);
   });
 
   it('exports both hives at once and reads the same each time', async () => {
@@ -214,6 +251,7 @@ describe('WindowsRegistryPolicyProvider', () => {
     expect(result.errors.at(-1)).toEqual({
       source: 'HKCU',
       message: 'The registry export was not written',
+      unread: true,
     });
     expect(io.files.size).toBe(0);
   });
@@ -243,7 +281,7 @@ describe('MacManagedPreferencesPolicyProvider', () => {
       { name: 'UpdatePolicy', value: 0, level: 'mandatory', scope: 'machine', source: machine },
     ]);
     expect(result.errors).toEqual([
-      { source: user, message: 'The property list is not a dictionary' },
+      { source: user, message: 'The property list is not a dictionary', unread: true },
     ]);
   });
 
@@ -259,6 +297,17 @@ describe('MacManagedPreferencesPolicyProvider', () => {
     expect(errors.map((e) => e.message)).toEqual([
       'plutil could not read the file',
       'PlistError: Missing <plist> element',
+    ]);
+    expect(errors.every((e) => e.unread === true)).toBe(true);
+  });
+
+  it('reports a profile that exists but cannot be read, such as a link whose target is gone', async () => {
+    const io = new FakeIo();
+    const machine = '/Library/Managed Preferences/b.plist';
+    io.unreadable.add(machine);
+    const { errors } = await new MacManagedPreferencesPolicyProvider(io, 'b', 'u').load();
+    expect(errors).toEqual([
+      { source: machine, message: 'plutil could not read the file', unread: true },
     ]);
   });
 
@@ -318,6 +367,16 @@ describe('LinuxJsonPolicyProvider', () => {
       'Invalid JSON',
       'The file could not be read',
     ]);
+    expect(errors.every((e) => e.unread === true)).toBe(true);
+  });
+
+  it('reports a folder that exists but cannot be read, and counts a missing one as empty', async () => {
+    const io = new FakeIo();
+    io.unreadable.add('/p/managed');
+    expect(await new LinuxJsonPolicyProvider(io, '/p').load()).toEqual({
+      values: [],
+      errors: [{ source: '/p/managed', message: 'The folder could not be read', unread: true }],
+    });
   });
 });
 
@@ -359,6 +418,16 @@ describe('Node adapters', () => {
     expect(nodePolicyIo.listDir(dir)).toEqual([]);
     expect(nodePolicyIo.tempFile('x')).toContain(`${process.pid}-x`);
     nodePolicyIo.remove(join(dir, 'missing'));
+  });
+
+  it.skipIf(process.platform === 'win32')('finds a link whose target is gone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'policy-io-'));
+    dirs.push(dir);
+    symlinkSync(join(dir, 'gone.json'), join(dir, 'link.json'));
+    expect(nodePolicyIo.exists(join(dir, 'link.json'))).toBe(true);
+    expect(nodePolicyIo.readFile(join(dir, 'link.json'))).toBeUndefined();
+    expect(nodePolicyIo.exists(dir)).toBe(true);
+    expect(nodePolicyIo.exists(join(dir, 'missing'))).toBe(false);
   });
 
   it('runs programs without blocking', async () => {
