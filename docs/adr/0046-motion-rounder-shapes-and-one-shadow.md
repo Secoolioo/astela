@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Replaces the rules on shape, depth and motion of the [design system](../architecture/design-system.md#design-rules) and the motion line of [ADR 0013](0013-theme-system-and-design-tokens.md). [ADR 0050](0050-browser-menus-and-popovers-in-the-overlay.md) adds `--motion-enter` and `--motion-exit` for popovers of the overlay, and checks that reduced motion sets every motion token to 0.
+Accepted. Replaces the rules on shape, depth and motion of the [design system](../architecture/design-system.md#design-rules) and the motion line of [ADR 0013](0013-theme-system-and-design-tokens.md). [ADR 0050](0050-browser-menus-and-popovers-in-the-overlay.md) adds `--motion-enter` and `--motion-exit` for popovers of the overlay, and checks that reduced motion sets every motion token to 0. [ADR 0068](0068-feedback-at-once-and-a-search-that-names-the-setting.md) adds hover and press states to more surfaces, motion to the dialogs of the settings and a navigation of the settings that glides.
 
 ## Date
 

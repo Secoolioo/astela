@@ -306,6 +306,10 @@ export class OverlayPage extends LitElement {
       .suggestions li[aria-selected='true'] {
         background: var(--surface-hover);
       }
+      /* Only the pointer fades; the row the arrow keys mark changes at once. */
+      .suggestions li:hover:not([aria-selected='true']) {
+        transition: background-color var(--motion-instant) var(--ease-standard);
+      }
       /* The row that the arrow keys mark, which Enter opens, also carries a bar in the accent:
          the step from the raised surface to the color under the pointer is too small to see on
          its own, and the pointer may rest on another row. */
@@ -416,9 +420,13 @@ export class OverlayPage extends LitElement {
         color: inherit;
         font: inherit;
         text-align: start;
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       button:hover {
         background: var(--surface-hover);
+      }
+      button:active {
+        background: var(--surface-2);
       }
       :focus-visible {
         outline: 2px solid var(--focus-ring);

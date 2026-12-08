@@ -83,6 +83,7 @@ export class WorkspaceList extends LitElement {
         background: transparent;
         color: inherit;
         font: inherit;
+        transition: background-color var(--motion-instant) var(--ease-standard);
       }
       button:hover:not(:disabled) {
         background: var(--surface-hover);
