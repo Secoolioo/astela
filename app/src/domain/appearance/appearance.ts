@@ -53,6 +53,16 @@ const densitySizes: Readonly<Record<Density, Readonly<Record<string, number>>>> 
   },
 };
 
+/**
+ * A size of a density in CSS pixels, such as `control-large`, for what the browser process sizes
+ * to fit a page of its own, such as a list in the overlay.
+ * @param density - The density.
+ * @param name - The name of the design token, without its dashes.
+ */
+export function densitySize(density: Density, name: string): number {
+  return densitySizes[density][name] ?? 0;
+}
+
 /** The font sizes and line heights of each text size, in CSS pixels. */
 const textSizeTokens: Readonly<Record<TextSize, Readonly<Record<string, number>>>> = {
   small: text([11, 12, 13, 14, 16, 20, 28], [18, 20, 24, 28, 36]),

@@ -28,6 +28,7 @@ import type {
 } from '../platform/electron/browser-window.ts';
 import { CertificateLog } from '../platform/electron/certificate-log.ts';
 import { CertificateExceptions } from '../platform/electron/certificates.ts';
+import type { DataClient } from '../platform/electron/data-service-client.ts';
 import { HttpsFirst } from '../platform/electron/https-first.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import type { OverlayOptions } from '../platform/electron/overlay.ts';
@@ -43,6 +44,7 @@ import { watchPageQuestions } from './page-questions.ts';
 import { popupBlocker } from './popup-blocker.ts';
 import { chosenToSave } from './save-as.ts';
 import { listenToFrames, type FrameReports } from './web-frames.ts';
+import type { PasswordFilling } from './password-filling.ts';
 import type { ProtectedMedia } from './protected-media.ts';
 import type { SecurityKeyPrompts } from './webauthn-prompt.ts';
 import {
@@ -100,6 +102,8 @@ export interface WebRequestOptions {
   readonly certificateOverride: () => boolean;
   /** The windows, which take the pages that scripts open and ask for the logins of sites. */
   readonly windows: WindowManager;
+  /** The data service, which keeps the sealed rows of the password vault. */
+  readonly data: DataClient;
   readonly router: IpcRouter;
   readonly overlay: OverlayOptions;
   /** The folder of the downloads, as the settings say. */
@@ -272,6 +276,28 @@ export function webRequests(options: WebRequestOptions): WebRequests {
       failed?.();
     });
   };
+  // The saved passwords that sign-in forms of tabs offer, and the question to save one, load
+  // with the first field of a sign-in form that a page reports.
+  let filling: Promise<PasswordFilling> | undefined;
+  const withFilling = (contents: WebContents, run: (loaded: PasswordFilling) => void): void => {
+    if (!options.isWebSession(contents.session) || options.windows.forTab(contents) === undefined) {
+      return;
+    }
+    filling ??= Promise.all([import('./password-filling.ts'), options.windows.laterCode()]).then(
+      ([{ passwordFilling }]) =>
+        passwordFilling({
+          windows: options.windows,
+          overlay: options.overlay,
+          router: options.router,
+          settings,
+          data: options.data,
+          logger: options.logger,
+        }),
+    );
+    filling.then(run, (error: unknown) =>
+      options.logger.error('The filling of passwords did not load', error),
+    );
+  };
   // A page that asked for protected video or music in vain shows a sign in the address bar,
   // unless it played media since its document loaded: then a player or a script only probed.
   let media: Promise<ProtectedMedia> | undefined;
@@ -319,6 +345,13 @@ export function webRequests(options: WebRequestOptions): WebRequests {
           options.logger.error('The signs of protected media did not load', error),
       );
     },
+    passwordField: (contents, frame, field) => {
+      // A field that lost the focus closes a list that the code shows, and loads nothing.
+      if (field === null && filling === undefined) return;
+      withFilling(contents, (loaded) => loaded.field(contents, frame, field));
+    },
+    passwordSubmit: (contents, origin, login) =>
+      withFilling(contents, (loaded) => loaded.submit(contents, origin, login)),
   };
   // The dialogs of web pages and their questions to stay, from the first web page on.
   const questions = watchPageQuestions({

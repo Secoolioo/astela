@@ -107,7 +107,7 @@ The language changes when the browser starts again. Until then, the settings pag
 
 ## Passwords
 
-- **Offer to save passwords:** from 0.1.0-beta.8, on by default; what the question to save a password after signing in will use. Your organization can turn it off with the policy `PasswordManagerEnabled`.
+- **Offer to save passwords:** from 0.1.0-beta.8, on by default; when it is on, Astela asks after you sign in on a site whether to save the password. Your organization can turn it off with the policy `PasswordManagerEnabled`. See [Passwords](passwords.md#saving-a-password).
 - **Saved passwords:** the list of your passwords, with a search, buttons to show, copy, edit and delete each, and **Import…** and **Export…** for CSV files. See [Passwords](passwords.md).
 
 ## Default browser

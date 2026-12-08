@@ -16,7 +16,7 @@ import type { DataClient } from '../platform/electron/data-service-client.ts';
 import type { WindowManager } from '../platform/electron/browser-window.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import { copyPassword } from './copied-password.ts';
-import { PasswordsOfferToSaveSetting } from './core-settings.ts';
+import { passwordVault } from './password-vault.ts';
 import type { PasswordVault, WriteContext } from './passwords.ts';
 
 /** The most entries that the list returns. */
@@ -48,7 +48,8 @@ export interface PasswordsHandle {
 /**
  * Connects the passwords section of the settings page to the vault: it lists, shows, edits,
  * deletes, copies, imports and exports passwords. The vault, with its key store and its
- * crypto, loads with the first call, so none of it is part of the start of the browser.
+ * crypto, loads with the first call, so none of it is part of the start of the browser; the
+ * sign-in forms of web pages use the same vault (`password-vault.ts`).
  * @param router - IPC router.
  * @param data - The data service, which keeps the sealed rows.
  * @param settings - The settings, for the policy `PasswordManagerEnabled`.
@@ -61,18 +62,7 @@ export function connectPasswords(
   settings: Pick<SettingsService, 'inspect'>,
   windows: WindowManager,
 ): PasswordsHandle {
-  let loaded: Promise<PasswordVault> | undefined;
-  const vault = (): Promise<PasswordVault> => {
-    loaded ??= Promise.all([import('./passwords.ts'), import('./passwords-keys.ts')]).then(
-      ([{ PasswordVault: Vault }, { systemKeyStore }]) =>
-        new Vault(data, systemKeyStore, () => {
-          // A mandatory policy value of `false` is the one that forbids new passwords.
-          const { locked, value } = settings.inspect(PasswordsOfferToSaveSetting);
-          return !locked || value;
-        }),
-    );
-    return loaded;
-  };
+  const vault = (): Promise<PasswordVault> => passwordVault(data, settings);
   const contextOf = (sender: WebContents): WriteContext => ({
     privateWindow: windows.forTab(sender)?.isPrivate === true,
   });

@@ -8,6 +8,8 @@ import type {
   GroupEditor,
   MenuPopover,
   PageDialog,
+  PasswordAccounts,
+  SavePasswordPrompt,
   SiteInformation,
   WorkspaceList as WorkspaceListContent,
 } from '../../shared/ipc/overlay-contracts.ts';
@@ -152,6 +154,8 @@ type Content =
   | Login
   | Permission
   | SecurityKey
+  | SavePasswordPrompt
+  | PasswordAccounts
   | ProtectedMedia
   | Notice
   | PageDialog
@@ -188,6 +192,8 @@ const isContent = (value: unknown): value is Content =>
     'login',
     'permission',
     'securityKey',
+    'savePassword',
+    'passwordAccounts',
     'protectedMedia',
     'notice',
     'dialog',
@@ -214,6 +220,9 @@ const ownElement = new Set<Content['kind']>([
   'workspaces',
   'site',
 ]);
+
+/** The lists below a field, which leave the focus in the field and go without motion. */
+const listKinds = new Set<Content['kind']>(['suggestions', 'passwordAccounts']);
 
 /** What the buttons of a download do. */
 type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'folder' | 'retry' | 'remove';
@@ -253,6 +262,7 @@ export class OverlayPage extends LitElement {
     leaving: { state: true },
     chosen: { state: true },
     armed: { state: true },
+    account: { state: true },
   };
 
   /** Styles of the page, scoped to its shadow root. */
@@ -345,6 +355,14 @@ export class OverlayPage extends LitElement {
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+      }
+      /* The saved accounts below a field scroll past the rows that the browser process made
+         room for. */
+      .accounts {
+        overflow-y: auto;
+      }
+      .accounts li:focus-visible {
+        outline-offset: -2px;
       }
       .suggestions .where {
         flex: 1 1 0;
@@ -460,6 +478,23 @@ export class OverlayPage extends LitElement {
         background: var(--surface-0);
         color: inherit;
         font: inherit;
+      }
+      /* The password of the question to save it shows hidden, where a field would be. */
+      .secret {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        margin-top: var(--space-2);
+      }
+      .secret .dots {
+        display: flex;
+        align-items: center;
+        height: var(--control-large);
+        padding: 0 var(--space-2);
+        border: 1px solid var(--line-1);
+        border-radius: var(--radius-1);
+        color: var(--text-2);
+        letter-spacing: 2px;
       }
       /* A dialog of a page lies at the top of the page, over which the overlay lies. */
       .dialog.sheet {
@@ -650,6 +685,8 @@ export class OverlayPage extends LitElement {
    * not answer this one.
    */
   declare armed: boolean;
+  /** The saved account of the list that has the focus, or -1. */
+  declare account: number;
   bridge: PageBridge | undefined;
   i18n: Translator | undefined;
   private stopListening: (() => void) | undefined;
@@ -675,6 +712,7 @@ export class OverlayPage extends LitElement {
     this.leaving = null;
     this.chosen = undefined;
     this.armed = false;
+    this.account = -1;
   }
 
   override connectedCallback(): void {
@@ -710,15 +748,15 @@ export class OverlayPage extends LitElement {
     const previous = this.content;
     const next = isContent(content) ? content : null;
     // What closed, or what another kind took the place of, leaves with its motion; the
-    // suggestions go at once, as typing goes on below them.
-    if (previous !== null && previous.kind !== 'suggestions' && previous.kind !== next?.kind) {
+    // suggestions and the saved accounts below a field go at once, as typing goes on below them.
+    if (previous !== null && !listKinds.has(previous.kind) && previous.kind !== next?.kind) {
       this.leaving = previous;
       this.leavingKey = this.shownKey;
       this.leaveStarts = true;
     }
-    // What opens again in place of what leaves takes its place at once, and so do the
-    // suggestions, whose part of the window is not where the popover was.
-    if (next !== null && (this.leaving?.kind === next.kind || next.kind === 'suggestions')) {
+    // What opens again in place of what leaves takes its place at once, and so do these lists,
+    // whose part of the window is not where the popover was.
+    if (next !== null && (this.leaving?.kind === next.kind || listKinds.has(next.kind))) {
       this.leaving = null;
       this.leaveStarts = false;
     }
@@ -762,6 +800,26 @@ export class OverlayPage extends LitElement {
       // not arm it.
       const shown = this.opened;
       this.arm((now) => now?.kind === 'login' && this.opened === shown);
+    }
+    if (
+      next.kind === 'savePassword' &&
+      (previous?.kind !== 'savePassword' || previous.id !== next.id)
+    ) {
+      this.arm((now) => now?.kind === 'savePassword' && now.id === next.id);
+      // The question takes the focus itself, not its field, so that a key meant for the page,
+      // such as the Enter that sent the form, changes and decides nothing.
+      void this.updateComplete.then(() =>
+        this.renderRoot.querySelector<HTMLElement>('.current [role="dialog"]')?.focus(),
+      );
+      return;
+    }
+    // The Down arrow key in the field gives the saved accounts the focus, on their first one.
+    if (next.kind === 'passwordAccounts') {
+      if (next.keyboard && (previous?.kind !== 'passwordAccounts' || !previous.keyboard)) {
+        void this.updateComplete.then(() => this.focusAccount(0));
+      }
+      if (previous?.kind !== 'passwordAccounts') this.account = -1;
+      return;
     }
     if (next.kind === 'notice') void this.updateComplete.then(() => this.measureNotice(next));
     // A dialog of a page gives its field or OK the focus, as in other browsers: Enter answers it.
@@ -943,6 +1001,12 @@ export class OverlayPage extends LitElement {
     if (content.kind === 'login') return this.renderLogin(content);
     if (content.kind === 'permission') return this.renderPermission(content);
     if (content.kind === 'securityKey') return this.renderSecurityKey(content);
+    if (content.kind === 'savePassword') return this.renderSavePassword(content);
+    // A press in the room around the saved accounts closes them, as around the suggestions.
+    if (content.kind === 'passwordAccounts') {
+      return html`<div class="backdrop" @mousedown=${this.close}></div>
+        ${this.renderAccounts(content)}`;
+    }
     if (content.kind === 'protectedMedia') return this.renderProtectedMedia(content);
     if (content.kind === 'notice') return this.renderNotice(content);
     if (content.kind === 'dialog') return this.renderDialog(content);
@@ -1174,6 +1238,116 @@ export class OverlayPage extends LitElement {
         </div>
       </section>`;
   }
+
+  /**
+   * The question to save the password of a sign-in, or to update the saved one: the user name
+   * can be changed, the password shows hidden, as the browser process keeps it. A click next to
+   * the question closes it, as Not now does.
+   */
+  private renderSavePassword(question: SavePasswordPrompt): TemplateResult {
+    const site = { site: question.site };
+    return html`<div class="backdrop" @click=${this.close}></div>
+      <form
+        class="dialog popover save-password"
+        role="dialog"
+        tabindex="-1"
+        aria-labelledby="save-password-title"
+        aria-describedby="save-password-note"
+        data-surface
+        data-center=${centerOf(question.pane)}
+        @submit=${(event: SubmitEvent) => {
+          // The page cannot submit forms; the browser process gets the answer instead.
+          event.preventDefault();
+          if (this.armed) this.answerSavePassword(question, true);
+        }}
+      >
+        <h2 id="save-password-title">
+          ${this.t(question.update ? 'overlay.updatePasswordTitle' : 'overlay.savePasswordTitle', site)}
+        </h2>
+        <label>
+          <span>${this.t('overlay.username')}</span>
+          <input
+            name="username"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="1024"
+            .value=${question.username}
+          />
+        </label>
+        <div class="secret">
+          <span>${this.t('overlay.password')}</span>
+          <span class="dots" role="img" aria-label=${this.t('overlay.passwordHidden')}
+            >••••••••</span
+          >
+        </div>
+        <p class="note" id="save-password-note">${this.t('overlay.savePasswordNote')}</p>
+        <div class="buttons" ?data-arming=${!this.armed}>
+          <button type="button" @click=${() => this.answerSavePassword(question, false)}>
+            ${this.t('overlay.notNow')}
+          </button>
+          <button type="submit" class="primary" ?disabled=${!this.armed}>
+            ${this.t(question.update ? 'overlay.updatePassword' : 'passwords.save')}
+          </button>
+        </div>
+      </form>`;
+  }
+
+  /**
+   * The saved accounts of a site below a field of its sign-in form, which fill in the one that
+   * is clicked, or chosen with the arrow keys and Enter once the keyboard gave the list the focus.
+   */
+  private renderAccounts(content: PasswordAccounts): TemplateResult {
+    return html`<ul
+      class="suggestions accounts"
+      role="listbox"
+      aria-label=${this.t('overlay.passwordAccounts', { site: content.site })}
+      @keydown=${this.onAccountKey}
+    >
+      ${content.accounts.map(
+        (username, index) =>
+          html`<li
+            role="option"
+            tabindex="-1"
+            aria-selected=${index === this.account ? 'true' : 'false'}
+            @mousedown=${(event: MouseEvent) => event.preventDefault()}
+            @focus=${() => (this.account = index)}
+            @click=${() => this.chooseSavedAccount(index)}
+          >
+            <span class="kind" aria-hidden="true">${keyIcon}</span>
+            <span class="title">${username === '' ? this.t('passwords.noUser') : username}</span>
+          </li>`,
+      )}
+    </ul>`;
+  }
+
+  /** Moves the focus to a saved account of the list, as the arrow keys do. */
+  private focusAccount(index: number): void {
+    const options = this.renderRoot.querySelectorAll<HTMLElement>('.current .accounts li');
+    options[Math.min(Math.max(index, 0), options.length - 1)]?.focus();
+  }
+
+  /** The arrow keys, Home and End move through the saved accounts; Enter and Space fill one. */
+  private readonly onAccountKey = (event: KeyboardEvent): void => {
+    const last = this.content?.kind === 'passwordAccounts' ? this.content.accounts.length - 1 : -1;
+    const at = this.account;
+    const next =
+      event.key === 'ArrowDown'
+        ? (at + 1) % (last + 1)
+        : event.key === 'ArrowUp'
+          ? (at - 1 + last + 1) % (last + 1)
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : undefined;
+    if (next !== undefined && last >= 0) {
+      event.preventDefault();
+      this.focusAccount(next);
+    } else if ((event.key === 'Enter' || event.key === ' ') && at >= 0) {
+      event.preventDefault();
+      this.chooseSavedAccount(at);
+    }
+  };
 
   /** Why the page cannot play its protected video or music, at the sign in the address bar. */
   private renderProtectedMedia(popover: ProtectedMedia): TemplateResult {
@@ -1483,6 +1657,21 @@ export class OverlayPage extends LitElement {
     void this.bridge?.invoke('overlay.chooseSecurityKeyAccount', { id, index });
   }
 
+  private chooseSavedAccount(index: number): void {
+    void this.bridge?.invoke('overlay.choosePasswordAccount', { index });
+  }
+
+  /** Answers the question to save a password, with the user name of its field. */
+  private answerSavePassword(question: SavePasswordPrompt, save: boolean): void {
+    const form = this.renderRoot.querySelector<HTMLFormElement>('.current form.save-password');
+    const field = form?.elements.namedItem('username');
+    void this.bridge?.invoke('overlay.answerSavePassword', {
+      id: question.id,
+      save,
+      username: field instanceof HTMLInputElement ? field.value.slice(0, 1024) : question.username,
+    });
+  }
+
   /** Answers the dialog of a page with what its form holds. */
   private answerDialog(dialog: PageDialog, ok: boolean): void {
     const form = this.renderRoot.querySelector<HTMLFormElement>('.current form.sheet');
@@ -1617,6 +1806,14 @@ const suggestionIcons = {
     <path d="M3 3v5h5M12 7v5l4 2" />
   </svg>`,
 };
+
+/** The icon of a saved account, drawn after Lucide's key-round (ISC license). */
+const keyIcon = html`<svg viewBox="0 0 24 24">
+  <path
+    d="M2.6 17.4a2 2 0 0 0-.6 1.4V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.2a2 2 0 0 0 1.4-.6l.8-.8a6.5 6.5 0 1 0-4-4z"
+  />
+  <circle cx="16.5" cy="7.5" r=".5" />
+</svg>`;
 
 /**
  * The middle of the side of a split view that a question shows over, or nothing for a question

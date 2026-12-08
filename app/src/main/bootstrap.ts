@@ -457,6 +457,7 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
           onStatus: () => windows.refreshShells(),
           certificateOverride: () => policies.mandatoryValue(SSLErrorOverrideAllowed) !== false,
           windows,
+          data,
           router,
           overlay: overlayOptions,
           downloadFolder,
