@@ -41,12 +41,13 @@ Positive:
 - The frame preload shrinks from 16,078 to 6,307 bytes, from 6,084 to 2,780 bytes with gzip, which leaves about 14 KB of its budget for the next changes.
 - Frames without procedural rules, most of them, no longer parse the evaluator.
 - The page script is 9,874 bytes, 3,611 with gzip, under the budget of 20 KiB of every page script.
-- The page cannot reach the evaluator. The end-to-end tests check that a page that replaces `querySelectorAll`, `matches`, `setAttribute` and `remove` in its own world still has its elements hidden and removed, and that the rules apply in a frame of the page and in one sandboxed without scripts; with the page script in the page's world, they fail.
+- The page's scripts cannot reach the evaluator. The end-to-end tests check that a page that replaces `querySelectorAll`, `matches`, `setAttribute` and `remove` in its own world, and that holds an image named `documentElement`, still has its elements hidden and removed, and that the rules apply in a frame of the page and in one sandboxed without scripts; with the page script in the page's world, they fail.
 
 Negative:
 
 - A frame with procedural rules gets about 10 KB more in its synchronous answer, the page script, which carries its rules as JSON (0.5 to 1.8 KB in the pages measured), and compiles it; before, every frame parsed the evaluator with the preload.
 - Such a frame creates world 1001 when no scriptlet did, one more script context; its memory was not measured.
+- Elements of the page whose names hide properties of the document in every world can still stop a single rule, such as an image named `createExpression` one with `:xpath()`.
 - A scriptlet for world 1001 that changed a built-in of its world would reach the evaluator. The scriptlets come from the pinned sources of uBlock Origin ([ADR 0031](0031-scriptlets-in-their-own-scope-and-world.md)), and none of those of 2026-12-08 does.
 - Frames with procedural rules that ask before the file has been read wait for that read, once per start; the filter engine, which they wait for as well, takes longer to load.
 - The start-up path of the main process grows by 26 bytes: the start passes the folder of the page scripts to the code for web pages, which loads later.

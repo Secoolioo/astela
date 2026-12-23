@@ -62,9 +62,18 @@ function fakeDocument(
   readyState: DocumentReadyState,
 ): { readonly document: object; readonly loaded: () => void } {
   const listeners: (() => void)[] = [];
+  vi.stubGlobal(
+    'Document',
+    class {
+      get documentElement(): FakeRoot {
+        return root;
+      }
+    },
+  );
   const document = {
     readyState,
-    documentElement: root,
+    // The page holds an image with that name, which the property of the document gives instead.
+    documentElement: new FakeElement('named', 'Not the root'),
     addEventListener: (type: string, listener: () => void, options: unknown) => {
       expect([type, options]).toEqual(['DOMContentLoaded', { once: true }]);
       listeners.push(listener);
@@ -120,16 +129,19 @@ describe('the script of procedural rules', () => {
     const late = new FakeElement('promo', 'Sponsored later');
     root.elements.push(late);
     const setAttribute = vi.spyOn(FakeElement.prototype, 'setAttribute');
+    const query = vi.spyOn(FakeRoot.prototype, 'querySelectorAll');
     observer?.changed();
     observer?.changed();
     vi.advanceTimersByTime(99);
     expect(late.attributes.size).toBe(0);
     vi.advanceTimersByTime(1);
     expect([...late.attributes]).toEqual([['hidden-promo', '']]);
+    expect(query).toHaveBeenCalledTimes(rules.length);
     // Each rule handles an element once, so that its own change does not start it again.
     observer?.changed();
     vi.advanceTimersByTime(100);
     expect(setAttribute.mock.contexts).toEqual([late]);
+    expect(query).toHaveBeenCalledTimes(2 * rules.length);
   });
 
   it('applies its rules at once in a document that exists, and a rule that the evaluator cannot handle changes nothing', () => {

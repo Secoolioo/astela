@@ -27,11 +27,16 @@ export interface ProceduralRule {
  */
 export function run(rules: readonly ProceduralRule[]): void {
   const handled = rules.map(() => new WeakSet<Element>());
+  // An image or a form of the page named `documentElement` hides that property of the document in
+  // every world, but not the getter of this world.
+  const rootOf = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')?.get;
   const apply = (): void => {
+    const root = rootOf?.call(document) as Element | null | undefined;
+    if (root === null || root === undefined) return;
     rules.forEach((rule, index) => {
       const seen = handled[index];
       try {
-        for (const element of querySelectorAll(document.documentElement, rule.ast)) {
+        for (const element of querySelectorAll(root, rule.ast)) {
           if (seen === undefined || seen.has(element)) continue;
           seen.add(element);
           if (rule.directive !== undefined) handlePseudoDirective(element, rule.directive);
