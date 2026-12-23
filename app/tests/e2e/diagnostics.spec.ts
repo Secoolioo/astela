@@ -227,7 +227,7 @@ test.describe('policies of a Linux policy file', () => {
         'Applied',
       );
       await expect(page.getByRole('row', { name: new RegExp(deep) })).toContainText(
-        'The JSON is nested more than 200 levels deep',
+        'The JSON is nested more than 199 levels deep',
       );
       await expect(page.getByRole('row', { name: new RegExp(latin1) })).toContainText(
         'The file is not UTF-8',

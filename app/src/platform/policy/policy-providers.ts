@@ -330,12 +330,15 @@ export class LinuxJsonPolicyProvider implements PolicyProvider {
   }
 }
 
-/** The most levels of arrays and objects that Chrome reads in a policy file, its object included. */
-const deepestLevel = 200;
+/**
+ * The most levels of arrays and objects that Chrome reads in a policy file, its object included:
+ * its JSON reader fails at the 200th (`kAbsoluteMaxDepth`).
+ */
+const deepestLevel = 199;
 
 /**
  * The policies of a Linux policy file, or the reason why the file cannot be read: text that is
- * not UTF-8, no valid JSON or no JSON object, or that nests arrays and objects more than 200
+ * not UTF-8, no valid JSON or no JSON object, or that nests arrays and objects more than 199
  * levels deep, as Chrome reads no such file either. A byte order mark is skipped, as in Chrome.
  * Nothing that a file holds throws, so that no file stops the start of the browser.
  * @param bytes - What the file holds.

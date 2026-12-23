@@ -454,7 +454,7 @@ describe('LinuxJsonPolicyProvider', () => {
     expect(values.at(-1)).toMatchObject({ name: 'Unknown299999', source: '/p/managed/b.json' });
   });
 
-  it('reports a file that is not UTF-8 or too long to decode, as Chrome does, and skips a byte order mark', async () => {
+  it('reports a file that is not UTF-8, as Chrome does, or too long to decode, and skips a byte order mark', async () => {
     const io = new FakeIo();
     // Saved as Latin-1, so its ß is no UTF-8.
     io.files.set(
@@ -473,15 +473,15 @@ describe('LinuxJsonPolicyProvider', () => {
     expect(values.map(({ name, value }) => [name, value])).toEqual([['ShowHomeButton', true]]);
   });
 
-  it('reports a file that nests arrays and objects more than 200 levels deep, as Chrome does', async () => {
+  it('reports a file that nests arrays and objects more than 199 levels deep, as Chrome does', async () => {
     const io = new FakeIo();
-    io.files.set('/p/managed/a.json', utf8(nested(200)));
-    io.files.set('/p/managed/b.json', utf8(nested(201)));
+    io.files.set('/p/managed/a.json', utf8(nested(199)));
+    io.files.set('/p/managed/b.json', utf8(nested(200)));
     // Deeper than the code that compares and stores the values can follow.
     io.files.set('/p/recommended/c.json', utf8(nested(10_000)));
     io.files.set('/p/recommended/d.json', utf8('{"ShowHomeButton": true}'));
     const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
-    const tooDeep = 'The JSON is nested more than 200 levels deep';
+    const tooDeep = 'The JSON is nested more than 199 levels deep';
     expect(errors).toEqual([
       { source: '/p/managed/b.json', message: tooDeep, unread: true },
       { source: '/p/recommended/c.json', message: tooDeep, unread: true },
@@ -564,7 +564,7 @@ describe('the read of the policies while the browser starts', () => {
     expect(policies.readErrors()).toEqual([
       {
         source: `${folder}/managed/30-deep.json`,
-        message: 'The JSON is nested more than 200 levels deep',
+        message: 'The JSON is nested more than 199 levels deep',
         unread: true,
       },
       {
