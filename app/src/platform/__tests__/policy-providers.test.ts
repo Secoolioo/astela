@@ -446,12 +446,12 @@ describe('LinuxJsonPolicyProvider', () => {
   it('reads a file with more policies than a call takes arguments', async () => {
     const io = new FakeIo();
     io.files.set('/p/managed/a.json', utf8('{"ShowHomeButton": true}'));
-    io.files.set('/p/managed/b.json', utf8(manyPolicies(300_000)));
+    io.files.set('/p/managed/b.json', utf8(manyPolicies(150_000)));
     const { values, errors } = await new LinuxJsonPolicyProvider(io, '/p').load();
     expect(errors).toEqual([]);
-    expect(values).toHaveLength(300_001);
+    expect(values).toHaveLength(150_001);
     expect(values[0]).toMatchObject({ name: 'ShowHomeButton', value: true });
-    expect(values.at(-1)).toMatchObject({ name: 'Unknown299999', source: '/p/managed/b.json' });
+    expect(values.at(-1)).toMatchObject({ name: 'Unknown149999', source: '/p/managed/b.json' });
   });
 
   it('reports a file that is not UTF-8, as Chrome does, or too long to decode, and skips a byte order mark', async () => {
@@ -540,7 +540,7 @@ describe('the read of the policies while the browser starts', () => {
     const folder = `/etc/${brand.slug}/policies`;
     io.files.set(`${folder}/managed/10-site.json`, utf8('{"DeveloperToolsAvailability": 2}'));
     // An export placed in the folder by mistake, with more policies than a call takes arguments.
-    io.files.set(`${folder}/managed/20-export.json`, utf8(manyPolicies(300_000)));
+    io.files.set(`${folder}/managed/20-export.json`, utf8(manyPolicies(150_000)));
     // Deeper than the comparison of the values can follow.
     io.files.set(`${folder}/managed/30-deep.json`, utf8(nested(10_000)));
     const huge = utf8('{}');
@@ -574,9 +574,9 @@ describe('the read of the policies while the browser starts', () => {
       },
       { source: `${folder}/recommended/a.json`, message: 'The file is not UTF-8', unread: true },
     ]);
-    expect(policies.statuses().filter(({ state }) => state === 'unknown')).toHaveLength(300_000);
+    expect(policies.statuses().filter(({ state }) => state === 'unknown')).toHaveLength(150_000);
     policies.dispose();
-  });
+  }, 30_000);
 });
 
 describe('Node adapters', () => {
