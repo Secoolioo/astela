@@ -1,10 +1,11 @@
 import { newTabUrl } from '../../shared/internal-pages.ts';
 import type { CommandPalette, PaletteItem } from '../../shared/ipc/overlay-contracts.ts';
-import { holdsWholeWords, matchesAll, matchRank, searchWords } from '../../shared/search-text.ts';
+import { matchesAll, matchRank, searchWords } from '../../shared/search-text.ts';
 import type { WindowCommand } from '../../shared/shortcuts.ts';
 import { isMessageKey, type MessageKey } from '../i18n/i18n.ts';
 import {
   commandNameKey,
+  exactRows,
   settingsIndex,
   textOf,
   type SettingsRow,
@@ -181,9 +182,12 @@ function best<T>(list: readonly { item: T; rank: number | undefined }[]): T[] {
  * whose setting the browser does not offer on this system.
  */
 function offered(row: SettingsRow, absent: readonly string[]): boolean {
-  if (row.id.startsWith('shortcut-')) return false;
-  if (row.when !== undefined) return false;
-  return row.onlyWhereOffered !== true || !absent.includes(row.id);
+  return !row.id.startsWith('shortcut-') && shown(row, absent);
+}
+
+/** Whether the settings page always shows a row, as the browser has what it sets. */
+function shown(row: SettingsRow, absent: readonly string[]): boolean {
+  return row.when === undefined && (row.onlyWhereOffered !== true || !absent.includes(row.id));
 }
 
 /**
@@ -247,6 +251,12 @@ export function localGroups(
   }
   if ((scope === 'all' && words.length > 0) || scope === 'settings') {
     const rows: { item: PaletteRow; rank: number | undefined }[] = [];
+    // The rows that the settings page underlines for the same search.
+    const exact = exactRows(
+      settingsIndex.flatMap((section) => section.rows.filter((row) => shown(row, content.absent))),
+      words,
+      cachedText,
+    );
     for (const section of settingsIndex) {
       const sectionText = cachedText(`section:${section.id}`, [section.title]);
       const named = words.length > 0 && matchesAll(sectionText, words);
@@ -263,14 +273,12 @@ export function localGroups(
           section: t(section.title),
         };
         const found = rankOf(label, cachedText(`row:${row.id}`, row.keys, row.words), words);
-        // A row that the search names, by its name in any language or by its further words, as
-        // the settings page underlines it, comes after a name that starts with the text and
+        // A row that the search names exactly comes after a name that starts with the text and
         // before every other match.
-        const byName = holdsWholeWords(cachedText(`name:${row.id}`, [first], row.words), words);
         const rank =
           words.length === 0
             ? 0
-            : byName
+            : exact.has(row.id)
               ? Math.min(found ?? 0.5, 0.5)
               : (found ?? (named ? 2 : undefined));
         rows.push({ item, rank });

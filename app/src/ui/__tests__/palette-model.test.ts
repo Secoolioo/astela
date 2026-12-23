@@ -187,11 +187,12 @@ describe('localGroups', () => {
     ['Inhaltsblocker', 'de'],
     ['Inhaltsblocker', 'en'],
     ['Content blocker', 'de'],
+    // Only its further keywords hold these words.
+    ['ad blocker', 'en'],
+    ['ad blocker', 'de'],
   ])('lists the content blocker before the toolbar for %s on the %s page', (text, language) => {
-    expect(settingIds(localGroups(text, 'all', content(), t(new Translator(language))))).toEqual([
-      'contentBlocker.enabled',
-      'toolbar.items',
-    ]);
+    const found = settingIds(localGroups(text, 'all', content(), t(new Translator(language))));
+    expect(found.slice(0, 2)).toEqual(['contentBlocker.enabled', 'toolbar.items']);
   });
 
   it('puts a name that starts with the text before another setting that the search names', () => {

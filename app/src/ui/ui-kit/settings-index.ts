@@ -518,19 +518,24 @@ const languages = Object.keys(catalogs).map((code) => new Translator(code));
  * the first one whose other texts hold them so, as `adblocker` names the content blocker.
  * @param rows - The rows that the search found, in their order.
  * @param words - The words of the search, from `searchWords` of `shared/search-text.ts`.
+ * @param text - Gives the {@link textOf} of some keys, which it may keep under the name before
+ *   them.
  */
 export function exactRows(
   rows: readonly Pick<SettingsRow, 'id' | 'keys' | 'words'>[],
   words: readonly string[],
+  text = (_name: string, ...of: Parameters<typeof textOf>): string => textOf(...of),
 ): Set<string> {
   if (words.length === 0) return new Set();
   const named = rows.filter((row) =>
-    holdsWholeWords(textOf(row.keys.slice(0, 1), row.words), words),
+    holdsWholeWords(text(`name:${row.id}`, row.keys.slice(0, 1), row.words), words),
   );
   const found =
     named.length > 0
       ? named
-      : rows.filter((row) => holdsWholeWords(textOf(row.keys, row.words), words)).slice(0, 1);
+      : rows
+          .filter((row) => holdsWholeWords(text(`row:${row.id}`, row.keys, row.words), words))
+          .slice(0, 1);
   return new Set(found.map((row) => row.id));
 }
 
