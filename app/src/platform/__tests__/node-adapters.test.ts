@@ -275,6 +275,42 @@ describe('JsonFileSettingsStore', () => {
       workspaces: {},
     });
   });
+
+  it.each([
+    ['once it is written', true],
+    ['but not when its write fails', false],
+  ])(
+    'runs a task after the last of two changes, %s, and never after the first',
+    async (_, works) => {
+      const dir = tempDir();
+      const file = join(dir, 'settings.json');
+      const clock = new ManualClock();
+      const store = new JsonFileSettingsStore(file, join(dir, 'rejected.json'), clock);
+      const user = (): unknown =>
+        (JSON.parse(readFileSync(file, 'utf8')) as { user: unknown }).user;
+      const ran: unknown[] = [];
+      const changed = store.afterLastWrite(() => {
+        ran.push(user());
+        return Promise.resolve();
+      });
+      changed();
+      const first = store.save({ user: { a: 1 }, workspaces: {} }, []);
+      await Promise.resolve();
+      // The second change comes while the first is being written.
+      clock.advance(300);
+      changed();
+      const second = store.save({ user: { a: 2 }, workspaces: {} }, []);
+      await first;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(user()).toEqual({ a: 1 });
+      expect(ran).toEqual([]);
+      if (!works) mkdirSync(`${file}.${String(process.pid)}.tmp`);
+      clock.advance(300);
+      await second.catch(() => undefined);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(ran).toEqual(works ? [{ a: 2 }] : []);
+    },
+  );
 });
 
 describe('SystemClock', () => {

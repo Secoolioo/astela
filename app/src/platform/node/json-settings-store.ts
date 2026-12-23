@@ -136,6 +136,23 @@ export class JsonFileSettingsStore implements SettingsStore, Disposable {
     );
   }
 
+  /**
+   * Makes a function that a change calls as it happens and that runs a task once the change is
+   * written: not when the write fails, nor when the function was called again meanwhile, as the
+   * task of the later change then runs instead.
+   * @param task - What may run only then; see {@link JsonFileSettingsStore.written}.
+   */
+  afterLastWrite(task: () => Promise<void>): () => void {
+    let changes = 0;
+    return () => {
+      const change = ++changes;
+      // The change is saved right after its listeners have run.
+      void Promise.resolve()
+        .then(() => this.written())
+        .then((written) => (written && change === changes ? task() : undefined));
+    };
+  }
+
   /** Cancels a scheduled write without writing it. Call {@link JsonFileSettingsStore.flush} first. */
   dispose(): void {
     this.timer?.dispose();

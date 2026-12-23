@@ -1127,19 +1127,12 @@ export async function bootstrap(layout: BundleLayout): Promise<void> {
     const background = settings.get(NewTabBackgroundSetting);
     return background.kind === 'image' ? background.file : undefined;
   };
-  let backgrounds = 0;
+  const backgroundChanged = store.afterLastWrite(async () => {
+    const { pruneNewTabImages } = await import('./profile-modes.ts');
+    await pruneNewTabImages(newTabFolder, newTabImage());
+  });
   settings.onDidChange(({ keys }) => {
-    if (!keys.includes(NewTabBackgroundSetting.key)) return;
-    const background = ++backgrounds;
-    void Promise.all([
-      import('./profile-modes.ts'),
-      // The change is saved right after its listeners have run.
-      Promise.resolve().then(() => store.written()),
-    ]).then(([{ pruneNewTabImages }, written]) =>
-      written && background === backgrounds
-        ? pruneNewTabImages(newTabFolder, newTabImage())
-        : undefined,
-    );
+    if (keys.includes(NewTabBackgroundSetting.key)) backgroundChanged();
   });
   settings.onDidChange(({ keys }) => {
     if (!keys.some((key) => newTabKeys.has(key))) return;
