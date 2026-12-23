@@ -54,7 +54,8 @@ export interface UrlFilterEntry {
 
 const schemeOnly = /^([a-z][a-z0-9+.-]*):(?:\/\/)?\*$/i;
 const withScheme = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i;
-const ipv4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+/** An IPv4 address in the dotted form that the hosts of addresses give it. */
+export const ipv4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 /**
  * Reads a filter in Chrome's format, `[scheme://][.]host[:port][/path][?query]`: without a

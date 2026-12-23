@@ -6,6 +6,9 @@ import { parseSitePattern, patternNames, siteOfAddress } from '../policy/site-pa
 const punycode = (host: string): string =>
   host === 'bücher.example' ? 'xn--bcher-kva.example' : '';
 
+/** Writes the one short IPv4 address of the tests as addresses have it, as the browser does. */
+const ipv4Form = (host: string): string => (host === '127.1' ? '127.0.0.1' : host);
+
 /** The site of an address, or none. */
 const site = (url: string) => siteOfAddress(url) ?? { scheme: '', host: '', port: undefined };
 
@@ -97,8 +100,20 @@ describe('popupLists', () => {
     expect(wrong.listed('https://example.org/')).toBe('allow');
   });
 
+  it('lets an entry with a path name its site in both lists, as Chrome ignores the path', () => {
+    const paths = popupLists(
+      ['https://ads.example.com/promo'],
+      ['https://portal.example.org/app/', 'news.example/*'],
+    );
+    expect(paths.listed('https://ads.example.com/')).toBe('block');
+    expect(paths.listed('https://portal.example.org/')).toBe('allow');
+    expect(paths.listed('https://portal.example.org:8443/other')).toBe('allow');
+    expect(paths.listed('http://news.example/a')).toBe('allow');
+    expect(paths.ignored).toEqual([]);
+  });
+
   it('ignores entries that are no patterns and decides nothing without lists', () => {
-    const ignored = popupLists(['not a pattern', '', 'a.example'], ['https://b.example/path']);
+    const ignored = popupLists(['not a pattern', '', 'a.example'], ['b.example?path']);
     expect(ignored.listed('https://a.example/')).toBe('block');
     expect(ignored.listed('https://b.example/path')).toBeUndefined();
     expect(ignored.ignored).toEqual([
@@ -146,8 +161,46 @@ describe('parseSitePattern', () => {
   });
 
   it('refuses text that is no pattern', () => {
-    const texts = ['', 'a b.example', 'https://', 'example.com/path', '[*.]*', 'a.example:70000'];
+    // A query without a `/` before it stays in the host, as in Chrome.
+    const texts = ['', 'a b.example', 'https://', 'example.com?path', '[*.]*', 'a.example:70000'];
     expect(texts.map((text) => parseSitePattern(text))).toEqual(texts.map(() => undefined));
+  });
+
+  it('reads a pattern with a path as the pattern without it, as Chrome does', () => {
+    const portal = { scheme: 'https', host: 'portal.example.org', below: false, port: undefined };
+    expect(parseSitePattern('https://portal.example.org/app/')).toEqual(portal);
+    expect(parseSitePattern('https://portal.example.org/*')).toEqual(portal);
+    expect(parseSitePattern('example.com/*')).toEqual({
+      scheme: undefined,
+      host: 'example.com',
+      below: false,
+      port: undefined,
+    });
+    expect(parseSitePattern('[*.]example.com:8443/a:b?c#d')).toEqual({
+      scheme: undefined,
+      host: 'example.com',
+      below: true,
+      port: '8443',
+    });
+  });
+
+  it('refuses what Chrome refuses: [*.] before an IP address, a port with a leading zero, a host of files', () => {
+    const texts = [
+      '[*.]10.20.30.40',
+      '[*.][::1]',
+      'https://app.example.com:08443',
+      'file://server',
+      'file://server/share/page.html',
+      // Chrome takes all before the first `://` as the scheme, also in a path.
+      'example.com/go?to=https://other.example',
+    ];
+    expect(texts.map((text) => parseSitePattern(text))).toEqual(texts.map(() => undefined));
+    // The browser writes an IP address as addresses have it before it looks for one.
+    expect(parseSitePattern('[*.]127.1', ipv4Form)).toBeUndefined();
+    // An IP address alone and the port 0 still count.
+    expect(parseSitePattern('10.20.30.40')?.host).toBe('10.20.30.40');
+    expect(parseSitePattern('127.1', ipv4Form)?.host).toBe('127.0.0.1');
+    expect(parseSitePattern('example.com:0')?.port).toBe('0');
   });
 
   it('reads a host with a final dot as the host without it, and refuses a * or a leading dot', () => {

@@ -1,4 +1,4 @@
-import { canonicalHost, type HostForm } from './url-filter.ts';
+import { canonicalHost, ipv4, type HostForm } from './url-filter.ts';
 
 // Chrome's policies whose names end in `ForUrls`, such as `PopupsAllowedForUrls`, name sites by
 // the patterns of its content settings, not by the filters of `URLBlocklist` (`url-filter.ts`):
@@ -8,7 +8,8 @@ import { canonicalHost, type HostForm } from './url-filter.ts';
  * A pattern of sites, as Chrome reads it: a scheme such as `https://` and a port such as `:8443`
  * narrow the host, `*` stands for any scheme, host or port, and `*` alone names every site. A
  * pattern without a port names every port, also one with a scheme, so `https://example.com`
- * names `https://example.com:8443` too. A path is not part of it.
+ * names `https://example.com:8443` too. As in Chrome, a path does not count, so
+ * `https://example.com/app/` names `https://example.com`.
  */
 export interface SitePattern {
   /** The scheme in lower case, or `undefined` for any. */
@@ -42,15 +43,19 @@ const defaultPorts: Readonly<Partial<Record<string, string>>> = { http: '80', ht
 
 const lowerCase: HostForm = (host) => host.toLowerCase();
 
-/** An optional scheme, an optional `[*.]`, the host, an optional port and an optional `/`. */
+/**
+ * An optional scheme, an optional `[*.]`, the host, an optional port and an optional path from a
+ * `/` on. The path has no `,`, with which Chrome starts a second pattern.
+ */
 const patternShape =
-  /^(?:([a-z][a-z\d+.-]*|\*):\/\/)?(\[\*\.\])?(\[[\da-f:.]+\]|[^\s/:?#@[\]]+)(?::(\*|\d{1,5}))?\/?$/i;
+  /^(?:([a-z][a-z\d+.-]*|\*):\/\/)?(\[\*\.\])?(\[[\da-f:.]+\]|[^\s/:?#@[\]]+)(?::(\*|\d{1,5}))?(?:\/[^,]*)?$/i;
 
 /** The scheme, the host and the port of an address, as Chromium writes it. */
 const addressShape = /^([a-z][a-z\d+.-]*):\/\/(?:[^@/?#]*@)?(\[[^\]/?#]*\]|[^:/?#]*)(?::(\d*))?/i;
 
 /**
- * Reads a pattern of sites, or `undefined` when the text is none, such as one with a path.
+ * Reads a pattern of sites, or `undefined` when the text is none, such as `*.example.com` or a
+ * pattern of local files.
  * @param text - An entry of a list of a policy.
  * @param hostForm - Turns the host of the pattern into the form of the hosts of addresses.
  */
@@ -58,23 +63,33 @@ export function parseSitePattern(
   text: string,
   hostForm: HostForm = lowerCase,
 ): SitePattern | undefined {
-  const match = patternShape.exec(text.trim());
+  const trimmed = text.trim();
+  const match = patternShape.exec(trimmed);
   if (match === null) return undefined;
   const [, written, below, name = '', port] = match;
   const scheme = written === undefined || written === '*' ? undefined : written.toLowerCase();
+  // Chrome reads a pattern of `file:` as the path of a file, which names no site, and takes all
+  // before the first `://` as the scheme, so a pattern without one has no `://` in its path.
+  if (scheme === 'file' || (written === undefined && trimmed.includes('://'))) return undefined;
   let host: string | undefined;
   if (name !== '*') {
-    // As in Chrome, a host loses its final dot, and one with a `*` or a leading dot is none.
+    // As in Chrome, a host loses its final dot, and one with a `*` or a leading dot is none, as
+    // is an IP address with `[*.]`, which has no hosts below it.
     host = canonicalHost(name, hostForm);
     if (host === undefined) return undefined;
+    if (below !== undefined && (host.startsWith('[') || ipv4.test(host))) return undefined;
   } else if (below !== undefined) return undefined;
-  if (port !== undefined && port !== '*' && Number(port) > 65535) return undefined;
+  // Chrome compares the port as written with that of an address, which has no leading zero and
+  // is at most 65535, so another port names no site.
+  if (port !== undefined && port !== '*' && (Number(port) > 65535 || /^0\d/.test(port))) {
+    return undefined;
+  }
   return {
     scheme,
     host,
     below: below !== undefined,
     // As in Chrome, a missing port is any port, not the default port of the scheme.
-    port: port === undefined || port === '*' ? undefined : String(Number(port)),
+    port: port === '*' ? undefined : port,
   };
 }
 

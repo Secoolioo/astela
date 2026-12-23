@@ -243,7 +243,7 @@ describe('networkRules', () => {
 
   it('decides about pop-ups by the lists of their policies, also after a change of them', async () => {
     const { rules, provider, policies, sink } = await started({
-      PopupsBlockedForUrls: ['[*.]ads.example', 'both.example', 'ads.example/path'],
+      PopupsBlockedForUrls: ['[*.]ads.example', 'both.example', '[*.]192.0.2.1'],
       PopupsAllowedForUrls: ['news.example', 'both.example'],
     });
     expect(rules.popupSite('https://ads.example/x')).toBe('block');
