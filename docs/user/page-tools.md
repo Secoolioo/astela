@@ -2,7 +2,7 @@
 
 > **Status:** available from 0.1.0-beta.4; the reader view and picture in picture from 0.1.0-beta.7.
 
-These tools work on web pages. The [keyboard shortcuts](keyboard-shortcuts.md) list their keys for each system; the browser menu at the end of the toolbar has them too, Find, Print and Save page as with the others and Save as PDF, View source and Developer tools under More tools, and on macOS the File and View menus of the menu bar. On the browser's own pages, such as the settings, these items cannot be chosen.
+These tools work on web pages. The [keyboard shortcuts](keyboard-shortcuts.md) list their keys for each system; the browser menu at the end of the toolbar has them too, Find, Print and Save page as with the others and Save as PDF, View source and Developer tools under More tools, and on macOS the File and View menus of the menu bar. On the browser's own pages, such as the settings, and on a page that your organization blocks, these items cannot be chosen.
 
 ## Find in the page
 

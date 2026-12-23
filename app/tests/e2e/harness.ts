@@ -27,6 +27,7 @@ import {
 import { createRequire } from 'node:module';
 import { release, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type * as Electron from 'electron';
 import type { ShellState } from '../../src/shared/ipc/shell-contracts.ts';
 
@@ -1765,6 +1766,20 @@ export async function startAgain(
       }, 30_000);
     }),
   ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * How often the history of a profile counts a visit of an address. The browser may be writing
+ * the database at the same moment, so the read waits for it instead of failing as locked.
+ */
+export function visitsOf(profile: string, url: string): number {
+  const database = new DatabaseSync(join(profile, 'data', 'profile.db'), { timeout: 5000 });
+  try {
+    const row = database.prepare('SELECT visit_count FROM places WHERE url = ?').get(url);
+    return Number(row?.['visit_count'] ?? 0);
+  } finally {
+    database.close();
+  }
 }
 
 /**

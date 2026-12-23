@@ -1226,6 +1226,14 @@ test.describe('addresses that open directly', () => {
       await expect(web.locator('body')).toContainText('fixture source marker');
       await expect(web.getByRole('heading', { name: 'Links to local files' })).toHaveCount(0);
       await expect(active).toBeVisible();
+      // Back from one of the browser's own pages shows the source again, not its page.
+      await open(browser, 'app://settings');
+      await waitForPage(browser, (url) => url.startsWith('app://settings'));
+      await browser.shell.getByRole('button', { name: 'Back' }).click();
+      await expect.poll(tabUrl).toBe(`view-source:${server.origin}/file-link.html`);
+      const again = await waitForPage(browser, (url) => url.endsWith('/file-link.html'));
+      await expect(again.locator('body')).toContainText('fixture source marker');
+      await expect(again.getByRole('heading', { name: 'Links to local files' })).toHaveCount(0);
     } finally {
       await browser.close();
     }

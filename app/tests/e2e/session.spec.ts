@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import {
   FixtureServer,
@@ -18,6 +17,7 @@ import {
   pressNative,
   removeAfterExit,
   shellState,
+  visitsOf,
   waitForPage,
   type Browser,
 } from './harness.ts';
@@ -108,20 +108,6 @@ function pageStateOf(browser: Browser, url: string): Promise<string | undefined>
       .find((contents) => contents.getURL() === address)?.navigationHistory;
     return history?.getEntryAtIndex(history.getActiveIndex())?.pageState;
   }, url);
-}
-
-/**
- * How often the history of a profile counts a visit of an address. The browser may be writing
- * the database at the same moment, so the read waits for it instead of failing as locked.
- */
-function visitsOf(profile: string, url: string): number {
-  const database = new DatabaseSync(join(profile, 'data', 'profile.db'), { timeout: 5000 });
-  try {
-    const row = database.prepare('SELECT visit_count FROM places WHERE url = ?').get(url);
-    return Number(row?.['visit_count'] ?? 0);
-  } finally {
-    database.close();
-  }
 }
 
 test.beforeAll(async () => {

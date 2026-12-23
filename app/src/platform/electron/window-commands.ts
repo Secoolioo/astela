@@ -191,8 +191,12 @@ function run(host: WindowHost, command: LaterWindowCommand): void {
     case 'page.savePdf':
     case 'page.source':
     case 'devtools.toggle': {
-      // These work on web pages; the browser's own pages keep them to themselves.
-      const contents = active === undefined ? undefined : host.webContentsOf(active.id);
+      // These work on web pages; the browser's own pages keep them to themselves, and so does a
+      // page that the organization blocks, whose source may stay loaded behind the notice.
+      const contents =
+        active === undefined || !window.activeShowsWebPage
+          ? undefined
+          : host.webContentsOf(active.id);
       if (contents === undefined || active === undefined) break;
       // A cover, such as the reader view, prints what it shows, also into a PDF; the other
       // tools are the page's.

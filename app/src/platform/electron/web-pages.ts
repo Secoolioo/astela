@@ -1,5 +1,6 @@
 import type { Input, WebContents, WebContentsView } from 'electron';
 import type { TabId, TabProblem } from '../../domain/tabs/tab-service.ts';
+import type { HistoryEntry, ViewSnapshot } from '../../domain/tabs/view-history.ts';
 import { noAppRegionCss } from '../../shared/app-region.ts';
 import { sameZoom, zoomFactors } from '../../shared/zoom.ts';
 import { activates } from '../../domain/navigation/popup-activation.ts';
@@ -10,6 +11,22 @@ import { typesText } from './tab-activity.ts';
 
 /** The document that each view of a web page shows, whose blocked requests the shield counts. */
 const documents = new WeakMap<WebContents, DocumentRequests>();
+
+/** The views of web pages whose next navigation, which the browser starts, loads a page source. */
+const sourceNext = new WeakSet<WebContents>();
+
+/**
+ * The views of web pages whose navigation of now loads the source of a page, also after the
+ * redirects of the page: Chromium gives such a navigation the address of the page.
+ */
+const sourceLoads = new WeakSet<WebContents>();
+
+/**
+ * The entries of the history of each view of a web page that showed the source of a page, by
+ * their place, with the address of the source: Electron gives such an entry the address of the
+ * page.
+ */
+const sourceEntries = new WeakMap<WebContents, Map<number, string>>();
 
 /**
  * The code of the windows for their web pages, which loads with the first of them: what the
@@ -23,6 +40,7 @@ export const webPages: WebPages = {
   zoom,
   applyDefaultZoom,
   typed,
+  loads,
   find,
   proceedUnsafely,
   proceedInsecurely,
@@ -30,12 +48,14 @@ export const webPages: WebPages = {
   uncover: uncoverPage,
   counts: (contents, document) =>
     documents.get(contents)?.counts(document) ?? (document === undefined || document() !== null),
+  restorable,
 };
 
 /**
  * Follows the events of a new view of a web page: what keeps its tab awake, the visits that
- * the history records, the pages that could not load or whose renderer is gone, the zoom of
- * each site, the pages that stop answering, and the icon and the sound of the page.
+ * the history records, the sources of pages that it loads and keeps in its history, the pages
+ * that could not load or whose renderer is gone, the zoom of each site, the pages that stop
+ * answering, and the icon and the sound of the page.
  * @param host - The window.
  * @param id - The tab of the view.
  * @param view - The view.
@@ -78,10 +98,32 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
   let visited = '';
   const visit = (address: string): void => {
     if (!/^https?:/i.test(address) || withoutHash(address) === withoutHash(visited)) return;
-    if (blocked(address)) return;
+    // The source of a page is no visit of the page, whose address Chromium gives it too.
+    if (blocked(address) || /^view-source:/i.test(contents.getURL())) return;
     visited = address;
     onVisit?.(address, contents.getTitle(), false);
   };
+  // The entries of the history that show the source of a page, as they commit, also as an error
+  // page; another commit in their place, or a new entry before them, ends them (`restorable`).
+  const sources = new Map<number, string>();
+  sourceEntries.set(contents, sources);
+  const noteEntry = (): void => {
+    const history = contents.navigationHistory;
+    const at = history.getActiveIndex();
+    const shown = contents.getURL();
+    for (const index of sources.keys()) if (index >= history.length()) sources.delete(index);
+    if (/^view-source:/i.test(shown)) sources.set(at, shown);
+    else sources.delete(at);
+  };
+  // A navigation that the browser starts with the source of a page loads the source, also once
+  // the page redirects, as to its secure address: a redirect starts no navigation of its own,
+  // and a link or a step in the history does.
+  contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (!isMainFrame || isSameDocument) return;
+    if (sourceNext.delete(contents)) sourceLoads.add(contents);
+    else sourceLoads.delete(contents);
+  });
+  contents.on('did-navigate', noteEntry);
   contents.on('did-navigate', (_event, address) => {
     // The page of a tab that wakes with its history is no new visit.
     const entry = host.entries.get(id);
@@ -94,6 +136,7 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
   });
   contents.on('did-navigate-in-page', (_event, address, isMainFrame) => {
     if (!isMainFrame) return;
+    noteEntry();
     // A page that shows another path, as web apps do, may show another article; a jump to an
     // anchor of the same page does not.
     const before = visited;
@@ -134,7 +177,7 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
     if (!isMainFrame) return;
     reloadedPast = undefined;
     // A load that a new navigation stopped is no error, unless HTTPS-First stopped it
-    // because its secure address gave no answer in time.
+    // because its secure address gave no answer in time. Neither leaves an entry.
     if (code === -3) {
       const slow = options.insecureAddressFor?.(contents, failed, true);
       if (slow !== undefined) {
@@ -147,6 +190,8 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
       }
       return;
     }
+    // The error page takes the entry of the address that did not load.
+    noteEntry();
     // A page that a policy blocks says so, as in Chrome; the request pipeline asks the policies
     // before the content blocker, which stops pages with the same error.
     if (code === -20 && blocked(failed)) {
@@ -422,8 +467,16 @@ function find(host: WindowHost, id: TabId, query: string, forward: boolean, next
   // A cover, such as the reader view, is searched in place of the page.
   const contents = host.entries.get(id)?.cover?.view.webContents ?? host.webContentsOf(id);
   const finding = host.findState();
-  // Only an open find bar looks; a late request after Escape does not open it again.
-  if (contents === undefined || id !== host.window.tabs.active?.id || finding === null) return;
+  // Only an open find bar looks; a late request after Escape does not open it again. A page
+  // that the organization blocks shows only that, also when its source stays loaded behind it.
+  if (
+    contents === undefined ||
+    id !== host.window.tabs.active?.id ||
+    finding === null ||
+    !host.window.activeShowsWebPage
+  ) {
+    return;
+  }
   host.keepQuery(query);
   // Electron's findNext begins a new search: new text starts one, and the next or previous
   // match goes on with it, so Chromium handles a step only after the search it belongs to.
@@ -452,7 +505,7 @@ function proceedUnsafely(
 
 /**
  * Loads the insecure address of a site without a secure connection, once it is allowed: its
- * source, when the tab was asked for the source of that page.
+ * source, when the navigation that could not load it loaded the source of a page.
  * @param host - The window.
  * @param id - The tab.
  * @param allow - Allows the site's insecure address for the session of the tab's page.
@@ -463,19 +516,49 @@ function proceedInsecurely(
   allow: (contents: WebContents, address: string) => void,
 ): void {
   const problem = problemOf(host, id);
-  const entry = host.entries.get(id);
-  const contents = entry?.view.webContents;
-  if (problem?.kind !== 'insecure' || entry === undefined || contents === undefined) return;
+  const contents = host.entries.get(id)?.view.webContents;
+  if (problem?.kind !== 'insecure' || contents === undefined) return;
   allow(contents, problem.url);
-  // HTTPS-First sees the address of the page whose source a tab loads, not the source: a tab
-  // that was last asked for the source of this page shows the source, and one that followed a
-  // link since then shows the page of the link.
-  const source = /^view-source:(.+)$/i.exec(entry.requested)?.[1];
-  const asked =
-    source !== undefined &&
-    withoutHash(URL.parse(source)?.href ?? source) ===
-      withoutHash(URL.parse(problem.url)?.href ?? problem.url);
-  contents.loadURL(asked ? `view-source:${problem.url}` : problem.url).catch(() => undefined);
+  // HTTPS-First sees the address of the page whose source a tab loads, also when a redirect of
+  // that page led to the site; a link or a step in the history loads the page itself.
+  const address = sourceLoads.has(contents) ? `view-source:${problem.url}` : problem.url;
+  loads(contents, address);
+  contents.loadURL(address).catch(() => undefined);
+}
+
+/**
+ * Takes note of an address that the browser loads in the view of a web page: the navigation
+ * that starts next loads the source of a page when the address is that of a source.
+ * @param contents - The view's page.
+ * @param url - The address.
+ */
+function loads(contents: WebContents, url: string): void {
+  if (/^view-source:/i.test(url)) sourceNext.add(contents);
+  else sourceNext.delete(contents);
+}
+
+/**
+ * The history of the view of a web page as it can come back, as when its tab wakes or returns
+ * to it from another view. Chromium cannot restore the source of a page, and its entry, which
+ * holds the address of the page, would load the page, so the entries of sources stay out; a
+ * view that shows a source keeps only the address of the source, which its tab loads again.
+ * @param contents - The view's page.
+ * @param view - The history of the view, as Electron gives it.
+ */
+function restorable(contents: WebContents, view: ViewSnapshot): ViewSnapshot {
+  const shown = contents.getURL();
+  if (/^view-source:/i.test(shown)) {
+    return { entries: [{ url: shown, title: view.entries[view.index]?.title ?? '' }], index: 0 };
+  }
+  // Another entry showed a source while it still holds the address of that source's page.
+  const sources = sourceEntries.get(contents);
+  const kept = (entry: HistoryEntry, at: number): boolean =>
+    at === view.index || sources?.get(at) !== `view-source:${entry.url}`;
+  if (view.entries.every(kept)) return view;
+  return {
+    entries: view.entries.filter(kept),
+    index: view.entries.slice(0, view.index).filter(kept).length,
+  };
 }
 
 /**

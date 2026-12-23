@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { FixtureServer, launch, shellState, waitForPage, type Browser } from './harness.ts';
@@ -29,6 +30,47 @@ async function open(browser: Browser, url: string): Promise<void> {
   const address = browser.shell.getByRole('textbox', { name: 'Address and search bar' });
   await address.fill(url);
   await address.press('Enter');
+}
+
+/** The address that the active tab shows. */
+async function shownAddress(browser: Browser): Promise<string | undefined> {
+  const state = await shellState(browser.shell);
+  return state.tabs.find((tab) => tab.id === state.activeTabId)?.url;
+}
+
+/**
+ * Runs a test with a server of sites without a secure connection, which the names of the test
+ * under `astela-e2e.net` lead to: `/moved` sends a page to the page of `other.astela-e2e.net`,
+ * `/links` links to the page of `plain.astela-e2e.net`, and any other path gives a page with the
+ * name of its site.
+ */
+async function withSites(run: (browser: Browser, links: string) => Promise<void>): Promise<void> {
+  const sites = createServer((request, response) => {
+    if (request.url === '/moved') {
+      response.writeHead(301, { Location: 'http://other.astela-e2e.net/page' });
+      response.end();
+      return;
+    }
+    response.setHeader('Content-Type', 'text/html');
+    if (request.url === '/links') {
+      response.end(
+        '<!doctype html><title>Links</title><a href="http://plain.astela-e2e.net/page">Plain page</a>',
+      );
+      return;
+    }
+    const site = (request.headers.host ?? '').replace(/:\d+$/, '');
+    response.end(`<!doctype html><title>Page of ${site}</title><h1>Page of ${site}</h1>`);
+  });
+  await new Promise<void>((done) => sites.listen(0, '127.0.0.1', done));
+  const { port } = sites.address() as AddressInfo;
+  const browser = await launch(mapTo('*.astela-e2e.net', port));
+  try {
+    // The address of this computer has no secure version to try.
+    await run(browser, `http://127.0.0.1:${String(port)}/links`);
+  } finally {
+    await browser.close();
+    await new Promise<void>((done) => sites.close(() => done()));
+  }
 }
 
 test('warns before a site without a secure connection and continues only when asked', async () => {
@@ -76,12 +118,7 @@ test('continues to the source of a page when the tab was asked for its source', 
     await problem.getByRole('button', { name: 'Continue to plain.astela-e2e.net' }).click();
     await expect(problem).toBeHidden();
     // The tab shows the source that was asked for, not the page, whose scripts would run.
-    await expect
-      .poll(async () => {
-        const state = await shellState(browser.shell);
-        return state.tabs.find((tab) => tab.id === state.activeTabId)?.url;
-      })
-      .toBe(source);
+    await expect.poll(() => shownAddress(browser)).toBe(source);
     const page = await waitForPage(
       browser,
       (url) => url === 'http://plain.astela-e2e.net/index.html',
@@ -91,6 +128,55 @@ test('continues to the source of a page when the tab was asked for its source', 
   } finally {
     await browser.close();
   }
+});
+
+test('continues to the source of a page that a redirect led to another site', async () => {
+  await withSites(async (browser) => {
+    await open(browser, 'view-source:http://plain.astela-e2e.net/moved');
+    const problem = browser.shell.getByRole('region', {
+      name: 'This site has no secure connection',
+    });
+    await expect(problem).toBeVisible({ timeout: 15_000 });
+    await problem.getByRole('button', { name: 'Continue to plain.astela-e2e.net' }).click();
+    // The source of the first site sends the tab to the other site, which has no secure
+    // connection either.
+    const continueOther = problem.getByRole('button', { name: 'Continue to other.astela-e2e.net' });
+    await expect(continueOther).toBeVisible({ timeout: 15_000 });
+    await continueOther.click();
+    await expect(problem).toBeHidden();
+    // The tab shows the source of the page that the redirect led to, whose scripts do not run.
+    await expect
+      .poll(() => shownAddress(browser))
+      .toBe('view-source:http://other.astela-e2e.net/page');
+    const page = await waitForPage(browser, (url) => url === 'http://other.astela-e2e.net/page');
+    await expect(page.locator('body')).toContainText('<title>Page of other.astela-e2e.net</title>');
+    await expect(page.getByRole('heading', { name: 'Page of other.astela-e2e.net' })).toHaveCount(
+      0,
+    );
+  });
+});
+
+test('continues to the page of a link after a warning for the source of that page', async () => {
+  await withSites(async (browser, links) => {
+    await open(browser, links);
+    const before = await waitForPage(browser, (url) => url === links);
+    await open(browser, 'view-source:http://plain.astela-e2e.net/page');
+    const problem = browser.shell.getByRole('region', {
+      name: 'This site has no secure connection',
+    });
+    await expect(problem).toBeVisible({ timeout: 15_000 });
+    await problem.getByRole('button', { name: 'Go back' }).click();
+    await expect(problem).toBeHidden();
+    await expect.poll(() => shownAddress(browser)).toBe(links);
+    // The link asks for the page, not for its source.
+    await before.getByRole('link', { name: 'Plain page' }).click();
+    await expect(problem).toBeVisible({ timeout: 15_000 });
+    await problem.getByRole('button', { name: 'Continue to plain.astela-e2e.net' }).click();
+    await expect(problem).toBeHidden();
+    await expect.poll(() => shownAddress(browser)).toBe('http://plain.astela-e2e.net/page');
+    const page = await waitForPage(browser, (url) => url === 'http://plain.astela-e2e.net/page');
+    await expect(page.getByRole('heading', { name: 'Page of plain.astela-e2e.net' })).toBeVisible();
+  });
 });
 
 test('loads the secure address of a site that has one', async () => {

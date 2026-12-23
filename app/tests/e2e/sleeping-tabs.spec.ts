@@ -15,6 +15,7 @@ import {
   recordMenus,
   shellState,
   tabViews,
+  visitsOf,
   waitForPage,
   type Browser,
 } from './harness.ts';
@@ -271,6 +272,43 @@ test('wakes a tab that shows the source of a page with that source, not the page
     await tab.click();
     await expect.poll(state).toMatchObject({ sleeping: false, loading: false, url: source });
     await expect.poll(() => pageText(browser, source)).toContain('<title>Fixture second</title>');
+    // The source is no visit of its page, typed or woken. The history counts the visits in
+    // their order, so the page that the tab shows next is counted once the others are.
+    await visit(browser, `${server.origin}/find.html`);
+    await expect.poll(() => visitsOf(browser.profile, `${server.origin}/find.html`)).toBe(1);
+    expect(visitsOf(browser.profile, `${server.origin}/second.html`)).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('leaves the source of a page out of the history that a tab wakes with', async () => {
+  const browser = await launch();
+  try {
+    const shell = browser.shell;
+    const tab = shell.getByRole('tab').first();
+    const state = async (): Promise<unknown> => (await shellState(shell)).tabs[0];
+    await visit(browser, `${server.origin}/find.html`);
+    const address = shell.getByRole('textbox', { name: 'Address and search bar' });
+    const source = `view-source:${server.origin}/index.html`;
+    await address.fill(source);
+    await address.press('Enter');
+    await expect.poll(state).toMatchObject({ url: source, loading: false });
+    await visit(browser, `${server.origin}/second.html`);
+    await newTab(browser);
+    await recordMenus(browser);
+    await tab.click({ button: 'right' });
+    await chooseMenuItem(browser, [sleepItem]);
+    await expect.poll(state).toMatchObject({ sleeping: true, canGoBack: true });
+    await tab.click();
+    await expect
+      .poll(state)
+      .toMatchObject({ sleeping: false, loading: false, url: `${server.origin}/second.html` });
+    // Chromium restores no source, and its entry would load the page itself, whose scripts
+    // run: Back leads past it, to the page before.
+    await shell.getByRole('button', { name: 'Back' }).click();
+    await expect.poll(state).toMatchObject({ url: `${server.origin}/find.html`, loading: false });
+    await expect(tab).toHaveAttribute('title', 'Fixture find');
   } finally {
     await browser.close();
   }

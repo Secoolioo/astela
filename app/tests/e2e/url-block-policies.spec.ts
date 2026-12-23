@@ -5,7 +5,16 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, overlayPage, shellState, waitForPage, type Browser } from './harness.ts';
+import {
+  launch,
+  overlayAttached,
+  overlayMenu,
+  overlayPage,
+  pressNative,
+  shellState,
+  waitForPage,
+  type Browser,
+} from './harness.ts';
 import { MachinePolicies } from './machine-policies.ts';
 
 /** What the site was asked, as `host path`. */
@@ -266,8 +275,55 @@ test('blocks the sources of pages with view-source:*, typed, from the menu and i
         .getByRole('menuitem', { name: 'View source', exact: true })
         .click();
       await expect.poll(async () => (await shellState(browser.shell)).tabs.length).toBe(2);
-      await expect.poll(() => problemUrl(browser)).toBe(`view-source:${address('open', 'page')}`);
+      const source = `view-source:${address('open', 'page')}`;
+      await expect.poll(() => problemUrl(browser)).toBe(source);
       expect(await problemCode(browser)).toBe('ERR_BLOCKED_BY_ADMINISTRATOR');
+      // The source stays loaded behind the notice, where the page tools do not reach it: the
+      // menu offers none of them, and their shortcuts print and find nothing.
+      await browser.shell.getByRole('button', { name: 'Menu', exact: true }).click();
+      const menu = await overlayMenu(browser);
+      for (const name of ['Find…', 'Print…', 'Save page as…']) {
+        await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+      }
+      await menu.getByRole('menuitem', { name: 'More tools', exact: true }).click();
+      await expect(
+        (await overlayMenu(browser, 'More tools')).getByRole('menuitem', {
+          name: 'Save as PDF…',
+          exact: true,
+        }),
+      ).toHaveAttribute('aria-disabled', 'true');
+      await expect
+        .poll(async () => {
+          await overlay.keyboard.press('Escape');
+          return overlayAttached(browser);
+        })
+        .toBe(false);
+      await browser.main.evaluate(({ webContents }, shown) => {
+        const contents = webContents.getAllWebContents().find((each) => each.getURL() === shown);
+        if (contents === undefined) throw new Error(`No view holds ${shown}`);
+        const used: string[] = [];
+        Reflect.set(globalThis, 'pageTools', used);
+        contents.print = () => {
+          used.push('print');
+        };
+        const find = contents.findInPage.bind(contents);
+        contents.findInPage = (text, options) => {
+          used.push(`find ${text}`);
+          return find(text, options);
+        };
+      }, source);
+      await pressNative(browser, 'P', ['primary']);
+      await pressNative(browser, 'F', ['primary']);
+      const find = browser.shell.getByRole('search', { name: 'Find in page' });
+      const field = find.getByRole('searchbox', { name: 'Find in page' });
+      await expect(field).toBeFocused();
+      await field.fill('Page');
+      await field.press('Escape');
+      await expect(find).toBeHidden();
+      expect(await browser.main.evaluate(() => Reflect.get(globalThis, 'pageTools'))).toEqual([]);
       // The pages themselves still load.
       await go(browser, address('open', 'typed'));
       await expect(

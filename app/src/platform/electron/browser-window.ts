@@ -341,7 +341,10 @@ export interface WindowHost {
   readonly entries: ReadonlyMap<TabId, TabEntry>;
   /** The zoom that each view of a web page was made with. */
   readonly madeZoom: WeakMap<WebContents, number>;
-  /** The web contents of a tab that shows a web page, and no internal page or problem. */
+  /**
+   * The web contents of a tab's web page, also while a cover or a problem shows in its place;
+   * `undefined` for one of the browser's own pages and a tab without a view.
+   */
   webContentsOf(id: TabId): WebContents | undefined;
   /** When each tab was last used: opened, shown, left or quiet again, by the wall clock. */
   readonly usedAt: Map<TabId, number>;
@@ -461,6 +464,11 @@ export interface WebPages {
   applyDefaultZoom(host: WindowHost, factor: number): void;
   /** Takes note of a key that reaches a web page, which may type text into it. */
   typed(host: WindowHost, contents: WebContents, input: Input): void;
+  /**
+   * Takes note of an address that the browser loads in the view of a web page, such as the
+   * source of a page, which the navigation keeps loading through the redirects of the page.
+   */
+  loads(contents: WebContents, url: string): void;
   /** Looks for text in a tab's page, or for its next or previous match. */
   find(host: WindowHost, id: TabId, query: string, forward: boolean, next: boolean): void;
   /** Continues to a page whose certificate was refused, once the certificate is accepted. */
@@ -481,6 +489,13 @@ export interface WebPages {
    * @param document - Reads the document that made the request, if known.
    */
   counts(contents: WebContents, document: DocumentReader | undefined): boolean;
+  /**
+   * The history of the view of a web page as it can come back, without the sources of pages,
+   * which Chromium cannot restore: a view that shows one keeps only the address of the source.
+   * @param contents - The view's page.
+   * @param view - The history of the view, as Electron gives it.
+   */
+  restorable(contents: WebContents, view: ViewSnapshot): ViewSnapshot;
 }
 
 /**
@@ -1853,11 +1868,17 @@ export class BrowserWindowController implements Disposable, TabViewPort {
 
   /**
    * Whether the view of the active tab is one of a web page, which the page tools work on,
-   * rather than one of the browser's own pages, or of a tab whose view is not made yet.
+   * rather than one of the browser's own pages, or of a tab whose view is not made yet. A page
+   * that the organization blocks counts as none: only its notice shows, and the source of a
+   * page stays loaded behind it.
    */
   get activeShowsWebPage(): boolean {
     const active = this.tabs.active;
-    return active !== undefined && this.webContentsOf(active.id) !== undefined;
+    return (
+      active !== undefined &&
+      active.problem?.code !== 'ERR_BLOCKED_BY_ADMINISTRATOR' &&
+      this.webContentsOf(active.id) !== undefined
+    );
   }
 
   /**
@@ -2542,7 +2563,9 @@ export class BrowserWindowController implements Disposable, TabViewPort {
         pageState === undefined ? { url, title } : { url, title, pageState },
       );
     if (entries.length > 0) {
-      const view = { entries, index: history.getActiveIndex() };
+      // The code for web pages leaves out the sources of pages, which only it tells apart.
+      const all = { entries, index: history.getActiveIndex() };
+      const view = this.webPages().loaded?.restorable(contents, all) ?? all;
       // Entries that go once a load ends are not kept.
       return entry.clearing === true ? onlyShown(view) : view;
     }
@@ -2555,13 +2578,21 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     );
   }
 
-  /** Shows a view that the tab had before, with its history. */
+  /**
+   * Shows a view that the tab had before, with its history; a view that showed the source of a
+   * page loads the source again, as Chromium restores none (`WebPages.restorable`).
+   */
   private restore(id: TabId, entry: TabEntry, snapshot: ViewSnapshot | undefined): void {
     const current = snapshot?.entries[snapshot.index];
     if (snapshot === undefined || current === undefined) {
       return;
     }
-    this.replaceView(id, entry, current.url, (contents) => this.restoreInto(contents, snapshot));
+    const { url } = current;
+    this.replaceView(id, entry, url, (contents) =>
+      /^view-source:/i.test(url)
+        ? this.loadInto(contents, url)
+        : this.restoreInto(contents, snapshot),
+    );
   }
 
   /** Replaces a tab's view with a new one for a URL, in place of the old one. */
@@ -2664,10 +2695,10 @@ export class BrowserWindowController implements Disposable, TabViewPort {
    */
   private runJob(contents: WebContents, page: TabPage | undefined, job: PageJob): void {
     this.waiting.set(contents, job);
-    const start = (): void => {
+    const start = (pages?: WebPages): void => {
       if (this.waiting.get(contents) !== job || contents.isDestroyed()) return;
       this.waiting.delete(contents);
-      this.startJob(contents, job);
+      this.startJob(contents, job, pages);
       if (this.focusOnLoad === contents) {
         this.focusOnLoad = undefined;
         contents.focus();
@@ -2681,7 +2712,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     }
     const preparing = this.options.prepareInternalPage?.(page);
     if (preparing === undefined) start();
-    else void preparing.then(start);
+    else void preparing.then(() => start());
   }
 
   /**
@@ -2769,7 +2800,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     return this.host;
   }
 
-  private startJob(contents: WebContents, job: PageJob): void {
+  private startJob(contents: WebContents, job: PageJob, pages: WebPages | undefined): void {
     const { restore, load } = job;
     if (restore !== undefined) {
       // Chromium takes the entries at once; a load right after it keeps them before its own.
@@ -2781,10 +2812,13 @@ export class BrowserWindowController implements Disposable, TabViewPort {
           }
         });
     }
-    if (load !== undefined) this.startLoad(contents, load);
+    if (load !== undefined) this.startLoad(contents, load, pages);
   }
 
-  private startLoad(contents: WebContents, url: string): void {
+  private startLoad(contents: WebContents, url: string, pages: WebPages | undefined): void {
+    // The code for web pages, which a web page waits for, tells a navigation that loads the
+    // source of a page from others.
+    pages?.loads(contents, url);
     contents.loadURL(url).catch((error: unknown) => {
       // Aborted loads (a new navigation started) are normal.
       if (!String(error).includes('ERR_ABORTED')) {
