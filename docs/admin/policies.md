@@ -32,6 +32,7 @@ A policy that is not on this page is unknown to this version. The browser ignore
 | [HttpAllowlist](#httpallowlist)                                           | `privacy.httpAllowlist`          | mandatory only           | no        |
 | [HttpsOnlyMode](#httpsonlymode)                                           | `privacy.httpsFirst`             | mandatory only           | no        |
 | [ImportEnabled](#importenabled)                                           |                                  | mandatory only           | no        |
+| [PasswordManagerEnabled](#passwordmanagerenabled)                         | `passwords.offerToSave`          | mandatory or recommended | no        |
 | [PictureInPictureEnabled](#pictureinpictureenabled)                       | `pictureInPicture.enabled`       | mandatory or recommended | no        |
 | [PrivateModeAvailability](#privatemodeavailability)                       |                                  | mandatory only           | no        |
 | [PromptForDownloadLocation](#promptfordownloadlocation)                   | `downloads.ask`                  | mandatory or recommended | no        |
@@ -287,7 +288,7 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 
 ## ContentBlockerAllowedSites
 
-The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts, whatever their case and with or without a final dot.
+The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts.
 
 - Value: list of strings (each must be a host name; at most 10000 entries)
 - Levels: mandatory or recommended
@@ -586,7 +587,7 @@ The folder where downloads are saved; empty for the downloads folder of the syst
 - Restart needed: no
 - Setting: `downloads.folder`
 
-The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`). As a mandatory policy, the folder holds every download, as in Chrome: the browser does not ask where to save, also where `PromptForDownloadLocation` or the setting asks.
+The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`).
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -743,6 +744,39 @@ macOS, in a configuration profile for `io.github.secoolioo.astela`:
 <false/>
 ```
 
+## PasswordManagerEnabled
+
+Whether the browser offers to save passwords: `false` keeps it from saving new passwords, on the settings page and when a site is signed in to, and locks the setting.
+
+- Value: boolean
+- Levels: mandatory or recommended
+- Sensitive: no
+- Restart needed: no
+- Setting: `passwords.offerToSave`
+
+Passwords that people saved before stay in the list on the settings page, where they can still be shown, copied, edited, exported and deleted; the import of passwords is off. As a recommended policy, `false` only changes the default.
+
+Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
+
+```json
+{
+  "PasswordManagerEnabled": false
+}
+```
+
+Windows:
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Astela" /v PasswordManagerEnabled /t REG_DWORD /d 0 /f
+```
+
+macOS, in a configuration profile for `io.github.secoolioo.astela`:
+
+```xml
+<key>PasswordManagerEnabled</key>
+<false/>
+```
+
 ## PictureInPictureEnabled
 
 Turns the picture in picture of the browser on or off: its button next to the address bar and its menu items.
@@ -818,8 +852,6 @@ Whether the browser asks where to save each download.
 - Sensitive: no
 - Restart needed: no
 - Setting: `downloads.ask`
-
-A mandatory `DownloadDirectory` turns the question off, as in Chrome.
 
 Linux, in a file in `/etc/astela/policies/managed/` or `/etc/astela/policies/recommended/`:
 
@@ -1502,7 +1534,7 @@ The addresses that pages and frames may not open, as filters such as `example.co
 - Restart needed: no
 - Setting: none
 
-Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. On Windows and macOS, whose file systems tell no case apart, a path of a local file matches in any case, and on macOS also in the other Unicode form of its letters. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
+Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.
 
 Linux, in a file in `/etc/astela/policies/managed/`:
 

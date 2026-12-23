@@ -453,6 +453,24 @@ export const settingsIndex: readonly SettingsSection[] = [
     ],
   },
   {
+    id: 'passwords',
+    title: 'passwords.title',
+    rows: [
+      {
+        id: 'passwords.offerToSave',
+        keys: [
+          'settings.passwordsOfferToSave',
+          'settings.passwordsOfferToSaveNote',
+          'settings.passwords.keywords',
+        ],
+      },
+      {
+        id: 'passwords',
+        keys: ['passwords.title', 'passwords.note', 'settings.passwords.keywords'],
+      },
+    ],
+  },
+  {
     id: 'shortcuts',
     title: 'settings.shortcuts',
     rows: [

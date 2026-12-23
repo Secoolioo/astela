@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture sign in with a password to show</title>
+  </head>
+  <body>
+    <h1>Sign in</h1>
+    <!-- The button shows the password in its field, which becomes a text field. -->
+    <form id="in-place" method="post" action="signed-in.html">
+      <input id="own-user" name="username" aria-label="User name" />
+      <input id="own-password" name="password" type="password" aria-label="Password" />
+      <button id="own-show" type="button">Show password</button>
+      <button type="submit">Sign in</button>
+    </form>
+    <!-- The button shows the password in a text field in place of the password field. -->
+    <form id="swap" method="post" action="signed-in.html">
+      <input id="swap-user" name="username" aria-label="Other user name" />
+      <input id="swap-password" name="password" type="password" aria-label="Other password" />
+      <input id="swap-plain" hidden aria-label="Other password as text" />
+      <button id="swap-show" type="button">Show the other password</button>
+      <button type="submit">Sign in elsewhere</button>
+    </form>
+    <script>
+      const own = document.getElementById('own-password');
+      document.getElementById('own-show').addEventListener('click', () => {
+        own.type = own.type === 'password' ? 'text' : 'password';
+      });
+      const swap = () => {
+        const secret = document.getElementById('swap-password');
+        const plain = document.getElementById('swap-plain');
+        const [from, to] = secret.hidden ? [plain, secret] : [secret, plain];
+        to.value = from.value;
+        from.hidden = true;
+        to.hidden = false;
+      };
+      document.getElementById('swap-show').addEventListener('click', swap);
+      // With ?hide, the forms hide the shown password again as they are sent, and the second one
+      // signs in without leaving the page.
+      if (location.search === '?hide') {
+        document.getElementById('in-place').addEventListener('submit', () => {
+          own.type = 'password';
+        });
+        document.getElementById('swap').addEventListener('submit', (event) => {
+          event.preventDefault();
+          swap();
+        });
+      }
+    </script>
+  </body>
+</html>

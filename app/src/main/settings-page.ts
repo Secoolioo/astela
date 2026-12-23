@@ -1,9 +1,4 @@
-import {
-  CustomThemeSetting,
-  DownloadFolderSetting,
-  NewTabBackgroundSetting,
-  ThemeSetting,
-} from './core-settings.ts';
+import { CustomThemeSetting, NewTabBackgroundSetting, ThemeSetting } from './core-settings.ts';
 import { app, webContents, type Session, type WebContents } from 'electron';
 import { relaunch } from './relaunch.ts';
 import { accentColors, accentPresets } from '../domain/appearance/accent.ts';
@@ -45,6 +40,7 @@ import {
 } from '../shared/shortcuts.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import { expandFolder } from './download-folder.ts';
+import type { PasswordsHandle } from './passwords-page.ts';
 
 /** The policies that turn commands off, and with them their shortcuts. */
 const shortcutPolicies: ReadonlySet<string> = new Set([
@@ -132,8 +128,8 @@ export function settingView(
  * @param internal - Session of the browser's own views, whose pages receive changes.
  * @param startValues - The values, as JSON, that the settings which need a restart had when
  *   the browser started.
- * @param browsingData - The data service and the session of web pages, whose data the page
- *   clears, and what forgets the back and forward history of the tabs and of the session files
+ * @param browsingData - The data service, the vault of passwords and the session of web pages,
+ *   whose data the page clears, and what forgets the back and forward history of the tabs and of the session files
  *   when the whole history goes.
  * @param shortcuts - The shortcuts of the windows, and a way to wait for a key press of a page.
  * @param newTabFolder - The folder in the profile of the background image of the new tab page.
@@ -150,6 +146,7 @@ export function connectSettingsPage(
     readonly data: Pick<DataClient, 'call'>;
     readonly web: () => readonly Session[];
     readonly forgetTabHistories: () => Promise<void>;
+    readonly passwords: Pick<PasswordsHandle, 'clearSince'>;
   },
   shortcuts: {
     readonly table: () => ReadonlyMap<string, WindowCommand>;
@@ -169,14 +166,9 @@ export function connectSettingsPage(
       ignoredPolicyOf(policies.statuses(), definition.policy?.name),
     );
     // The folder of downloads shows as downloads use it, with Chrome's variables replaced.
-    if (definition.key === 'downloads.folder' && typeof shownView.value === 'string') {
-      return { ...shownView, value: expandFolder(shownView.value) };
-    }
-    // A folder that a mandatory policy sets holds every download, so nothing asks where.
-    if (definition.key === 'downloads.ask' && settings.inspect(DownloadFolderSetting).locked) {
-      return { ...shownView, value: false, locked: true, changed: false, recommended: false };
-    }
-    return shownView;
+    return definition.key === 'downloads.folder' && typeof shownView.value === 'string'
+      ? { ...shownView, value: expandFolder(shownView.value) }
+      : shownView;
   };
   router.handle(GetSettings, () => ({
     settings: [...shown.values()].map(view),
@@ -302,10 +294,16 @@ export function connectSettingsPage(
   router.handle(ClearBrowsingData, async (request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page clears data');
     const { clearBrowsingData } = await import('./clear-data.ts');
-    await clearBrowsingData(request, browsingData.data, browsingData.web(), Date.now());
+    const passwordsKept = await clearBrowsingData(
+      request,
+      browsingData.data,
+      browsingData.web(),
+      Date.now(),
+      { clearSince: (since) => browsingData.passwords.clearSince(since, sender) },
+    );
     // Entries carry no time, so only clearing all of the history clears the tabs' histories.
     if (request.history && request.range === 'all') await browsingData.forgetTabHistories();
-    return null;
+    return passwordsKept === undefined ? {} : { passwordsKept };
   });
   router.handle(RestartBrowser, (_request, { sender }) => {
     if (!fromSettingsPage(sender)) throw new Error('Only the settings page restarts the browser');
@@ -320,9 +318,7 @@ export function connectSettingsPage(
     }
   };
   const settingsListener = settings.onDidChange(({ keys }) => {
-    // The folder's policy decides whether the question of each download can be on.
-    const affected = keys.includes('downloads.folder') ? [...keys, 'downloads.ask'] : keys;
-    const changed = [...new Set(affected)].flatMap((key) => {
+    const changed = keys.flatMap((key) => {
       const definition = shown.get(key);
       return definition === undefined ? [] : [view(definition)];
     });

@@ -1,4 +1,5 @@
 import type { Session } from 'electron';
+import type { PasswordsKept } from '../shared/ipc/settings-contracts.ts';
 import type { DataClient } from '../platform/electron/data-service-client.ts';
 
 /** The length of each time range of clearing, in milliseconds; `all` has none. */
@@ -16,6 +17,8 @@ export interface ClearRequest {
   readonly history: boolean;
   readonly cookies: boolean;
   readonly cache: boolean;
+  /** Whether to clear the saved passwords that were saved or changed in the time range. */
+  readonly passwords?: boolean | undefined;
 }
 
 /**
@@ -27,15 +30,19 @@ export interface ClearRequest {
  * @param web - The sessions of web pages: the shared one, and one for each workspace that keeps
  *   its cookies and sign-ins apart.
  * @param now - The current time in milliseconds since 1970.
+ * @param vault - The vault of passwords, which the time range applies to, as to the history.
+ * @returns Why the saved passwords were kept, when they were to be cleared and were not.
  */
 export async function clearBrowsingData(
   request: ClearRequest,
   data: Pick<DataClient, 'call'>,
   web: readonly Session[],
   now: number,
-): Promise<void> {
+  vault?: { clearSince(since: number): Promise<PasswordsKept | undefined> },
+): Promise<PasswordsKept | undefined> {
   const length = ranges[request.range];
-  if (request.history) await data.call('clearHistorySince', length === 0 ? 0 : now - length);
+  const since = length === 0 ? 0 : now - length;
+  if (request.history) await data.call('clearHistorySince', since);
   for (const session of web) {
     if (request.cookies) {
       await session.clearStorageData({
@@ -54,4 +61,7 @@ export async function clearBrowsingData(
     }
     if (request.cache) await session.clearCache();
   }
+  // The saved passwords come last: a time range needs their key store, and one that does not
+  // open them now must not keep cookies and the cache from being cleared.
+  return request.passwords === true ? vault?.clearSince(since) : undefined;
 }

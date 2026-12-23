@@ -47,6 +47,7 @@ export const settingUi: ReadonlyMap<string, SettingUi> = new Map<string, Setting
   ['home.page', { section: 'startup', control: 'text', order: 4 }],
   ['downloads.folder', { section: 'downloads', control: 'folder', order: 1 }],
   ['downloads.ask', { section: 'downloads', control: 'toggle', order: 2 }],
+  ['passwords.offerToSave', { section: 'passwords', control: 'toggle', order: 1 }],
   ['tabs.sleep', { section: 'performance', control: 'toggle', order: 1 }],
   ['tabs.sleepAfter', { section: 'performance', control: 'select', order: 2 }],
   ['newtab.search', { section: 'newtab', control: 'toggle', order: 1 }],

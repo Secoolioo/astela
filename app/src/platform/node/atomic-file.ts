@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { open, rename, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
@@ -13,11 +13,20 @@ export const privateFileMode = 0o600;
 export const privateFolderMode = 0o700;
 
 /**
+ * The name of a new temporary file next to a target: nobody can guess it, and it is made with
+ * the flag `wx`, so a file or a link that someone put in the folder before is never written to.
+ * @param path - Target file.
+ */
+function tempOf(path: string): string {
+  return `${path}.${crypto.randomUUID()}.tmp`;
+}
+
+/**
  * Writes a file so that readers see either the old or the new content, never a partial
- * file: the data goes to a temporary file, is flushed to disk and then renamed over the
- * target. The new file has the mode, also when an older one had another; a folder that it
- * makes is the user's alone. A write that fails takes its temporary file away again; one that
- * a crash cut short leaves it for the next start (`removeLeftTemporaryFiles`).
+ * file: the data goes to a new temporary file, is flushed to disk and then renamed over the
+ * target. A write that fails removes the temporary file, which may hold what the target was to
+ * hold, such as exported passwords. The new file has the mode, also when an older one had
+ * another; a folder that it makes is the user's alone.
  * @param path - Target file.
  * @param data - New content.
  * @param mode - The mode of the file before the umask: by default only the user may read it;
@@ -29,9 +38,9 @@ export async function writeFileAtomic(
   mode: number = privateFileMode,
 ): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: privateFolderMode });
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = tempOf(path);
+  const handle = await open(temp, 'wx', mode);
   try {
-    const handle = await open(temp, 'w', mode);
     try {
       await handle.writeFile(data);
       await handle.sync();
@@ -39,8 +48,8 @@ export async function writeFileAtomic(
       await handle.close();
     }
     await rename(temp, path);
-  } catch (error: unknown) {
-    await rm(temp, { force: true }).catch(() => undefined);
+  } catch (error) {
+    await rm(temp, { force: true });
     throw error;
   }
 }
@@ -58,9 +67,9 @@ export function writeFileAtomicSync(
   mode: number = privateFileMode,
 ): void {
   mkdirSync(dirname(path), { recursive: true, mode: privateFolderMode });
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = tempOf(path);
+  const fd = openSync(temp, 'wx', mode);
   try {
-    const fd = openSync(temp, 'w', mode);
     try {
       writeSync(fd, typeof data === 'string' ? Buffer.from(data) : data);
       fsyncSync(fd);
@@ -68,12 +77,8 @@ export function writeFileAtomicSync(
       closeSync(fd);
     }
     renameSync(temp, path);
-  } catch (error: unknown) {
-    try {
-      rmSync(temp, { force: true });
-    } catch {
-      // A temporary file that another program holds goes at the next start.
-    }
+  } catch (error) {
+    rmSync(temp, { force: true });
     throw error;
   }
 }

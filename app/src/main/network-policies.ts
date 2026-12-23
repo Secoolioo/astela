@@ -20,7 +20,6 @@ import {
 } from '../domain/network/proxy-policies.ts';
 import type { PolicyService } from '../domain/policy/policy-service.ts';
 import {
-  localFileForm,
   URLAllowlist,
   URLBlocklist,
   urlFilters,
@@ -109,10 +108,7 @@ export function networkRules(policies: PolicyService, log: Logger): NetworkRules
       policies.mandatoryValue(URLBlocklist) ?? [],
       policies.mandatoryValue(URLAllowlist) ?? [],
     ] as const;
-    return {
-      ...urlFilters(lists[0], lists[1], domainToASCII, localFileForm(process.platform)),
-      lists,
-    };
+    return { ...urlFilters(lists[0], lists[1], domainToASCII), lists };
   };
   let filters = readFilters();
 

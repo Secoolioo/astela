@@ -7,6 +7,7 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { noAppRegionCss } from '../shared/app-region.ts';
 import { scriptletWorld } from '../shared/isolated-worlds.ts';
 import { guardCredentials, watchKeySystems, type SecurityKeyReport } from './page-world.ts';
+import { watchSignIns } from './sign-in.ts';
 import { startOver, watchTabOut } from './tab-out.ts';
 
 /**
@@ -22,7 +23,9 @@ import { startOver, watchTabOut } from './tab-out.ts';
  * tells the browser once, which says why the site cannot play its video or music. In the top
  * frame, Tab past the end of the page, or Shift+Tab past its start, tells the browser, which
  * moves the focus on to the toolbar (`tab-out.ts`). It also tells the browser of the clicks that
- * activate the page, for its pop-up blocker. The script exposes nothing else to the page.
+ * activate the page, for its pop-up blocker, and watches the sign-in forms of the frame, which
+ * the saved passwords fill and whose password the browser offers to save (`sign-in.ts`). The
+ * script exposes nothing else to the page.
  */
 
 /** A procedural rule: the elements of its selector are hidden or changed by its directive. */
@@ -167,6 +170,10 @@ if (isFrameRules(rules)) {
     reportElements();
   }
 }
+
+// The saved passwords and the question to save one, for the sign-in forms of every frame; the
+// browser decides which frames get which passwords.
+watchSignIns(window, ipcRenderer);
 
 // The keys that leave the page go on in the toolbar, and those from the toolbar start the page
 // over at its start or its end.

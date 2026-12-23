@@ -3,11 +3,10 @@ import { uiLocale } from './ui-language.ts';
 import { NewTabBackgroundSetting, ShortcutsSetting } from './core-settings.ts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SettingDefinition } from '../domain/settings/setting.ts';
 import { settingUi } from './setting-ui.ts';
-import { pruneNewTabImages } from './profile-modes.ts';
 import type { SettingsService } from '../domain/settings/settings-service.ts';
 import * as v from 'valibot';
 import { brand } from '../shared/brand.ts';
@@ -22,7 +21,7 @@ const fileVersion = 1;
 const largestFile = 16 * 1024 * 1024;
 
 /** The window of a page, for its dialogs. */
-function windowOf(contents: WebContents): BaseWindow | undefined {
+export function windowOf(contents: WebContents): BaseWindow | undefined {
   return BaseWindow.getAllWindows().find((window) =>
     window.contentView.children.some(
       (view) => 'webContents' in view && view.webContents === contents,
@@ -357,6 +356,8 @@ export async function chooseNewTabImage(
   if (kind === undefined) return 'invalid';
   const name = `background-${createHash('sha256').update(content).digest('hex').slice(0, 16)}.${kind.extension}`;
   await writeFileAtomic(join(folder, name), content);
-  await pruneNewTabImages(folder, name);
+  for (const old of await readdir(folder)) {
+    if (old !== name && old.startsWith('background-')) await rm(join(folder, old), { force: true });
+  }
   return { file: name };
 }

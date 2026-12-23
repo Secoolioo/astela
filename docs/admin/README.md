@@ -24,6 +24,8 @@ Every release has packages for Windows, macOS and Linux on the [releases page](h
 
 Starting the browser with `--no-first-run` keeps the setup guide from opening on the first start of a profile; the policy `SetupGuideEnabled` does the same for good.
 
+On Linux, the browser saves [passwords](../user/passwords.md) only where a keyring of the desktop protects their key: GNOME Keyring, or another keyring of the Secret Service, or KDE Wallet. Chromium chooses the keyring by the desktop session, and on a desktop that it does not recognize, such as Sway, i3 or Hyprland, it chooses none; there, starting the browser with `--password-store=gnome-libsecret`, or `--password-store=kwallet6` (`kwallet5` with KDE Plasma 5), for example in its desktop file, uses the keyring that runs in the session. Where the chosen keyring does not answer, as in a session without a running Secret Service, the browser does not save passwords either, as Chromium would protect their key with a fixed key alone. The Passwords section of the settings says so in both cases.
+
 ## Policies
 
 ### Where policies are stored

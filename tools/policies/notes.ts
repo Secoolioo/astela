@@ -67,7 +67,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   },
   ContentBlockerAllowedSites: {
     summary:
-      'The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts, whatever their case and with or without a final dot.',
+      'The sites on which the content blocker is off, by host name or domain, such as `intranet.example.com`; a domain covers its hosts.',
     details:
       'Mandatory, the list replaces the one of people and they cannot change it, also not with the switches of the shield and of site information or an import of settings; `[]` allows no site. Recommended, it is the list that people start from.',
     example: ['intranet.example.com'],
@@ -110,7 +110,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
   DownloadDirectory: {
     summary: 'The folder where downloads are saved; empty for the downloads folder of the system.',
     details:
-      'The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`). As a mandatory policy, the folder holds every download, as in Chrome: the browser does not ask where to save, also where `PromptForDownloadLocation` or the setting asks.',
+      'The browser replaces `${user_name}` and `${machine_name}`, as Chrome does on Linux, such as in `/home/${user_name}/Downloads`. It refuses the value with any other variable, such as `${user_home}` or the variables of Chrome on Windows and macOS (`${documents}`, `${users}`).',
     example: '/srv/downloads',
     windowsExample: 'D:\\Downloads',
   },
@@ -137,6 +137,12 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     summary:
       '`false` turns off the import from other browsers, on the settings page and in the setup guide.',
   },
+  PasswordManagerEnabled: {
+    summary:
+      'Whether the browser offers to save passwords: `false` keeps it from saving new passwords, on the settings page and when a site is signed in to, and locks the setting.',
+    details:
+      'Passwords that people saved before stay in the list on the settings page, where they can still be shown, copied, edited, exported and deleted; the import of passwords is off. As a recommended policy, `false` only changes the default.',
+  },
   PictureInPictureEnabled: {
     summary:
       'Turns the picture in picture of the browser on or off: its button next to the address bar and its menu items.',
@@ -148,10 +154,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     details:
       "With `1`, the menus have no New private window or grey it out, and its shortcut reaches the page. Chrome's `2`, which makes every window private, is not supported and not valid.",
   },
-  PromptForDownloadLocation: {
-    summary: 'Whether the browser asks where to save each download.',
-    details: 'A mandatory `DownloadDirectory` turns the question off, as in Chrome.',
-  },
+  PromptForDownloadLocation: { summary: 'Whether the browser asks where to save each download.' },
   ProxyBypassList: {
     summary:
       'The hosts that `ProxyMode` `fixed_servers` reaches without the proxy, separated by commas, such as `*.intranet.example.com,192.168.0.0/16`.',
@@ -263,7 +266,7 @@ export const policyNotes: Readonly<Record<string, PolicyNote>> = {
     summary:
       'The addresses that pages and frames may not open, as filters such as `example.com`; such a tab says that the organization blocks the site.',
     details:
-      "Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\\`. On Windows and macOS, whose file systems tell no case apart, a path of a local file matches in any case, and on macOS also in the other Unicode form of its letters. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.",
+      "Chrome's filter format, `[scheme://][.]host[:port][/path][?query]`: a host also blocks its subdomains unless it starts with `.`, `*` blocks every address, `https://*` every address of a scheme and `*:8080` a port; a path blocks the addresses that start with it, and `?key=value` those with that parameter, with a final `*` for the start of a value. `file:///home/` blocks the local files below a folder, and on Windows `file:///C:/Users/`, also written with a lower-case drive or with `\\`. As in Chrome, the first 1000 entries count; entries that are no filters and those after the 1000th are ignored and logged as `Policy entries ignored` with their positions. The browser's own pages are never blocked, and as in Chrome, `*` does not block the internal pages of Chromium, such as its PDF viewer and the developer tools, which `chrome-extension://*` and `devtools://*` block. A change applies to the next pages that load, at the next read of the policies.",
     example: ['example.com', '*:8080'],
   },
   WorkspacesEnabled: {

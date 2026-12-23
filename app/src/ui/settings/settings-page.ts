@@ -574,8 +574,11 @@ export class SettingsPage extends LitElement {
   declare dnsError: boolean;
   /** Whether the field for the address of another DNS over HTTPS service shows. */
   declare customDns: boolean;
-  /** Whether the browsing data was just cleared. */
-  declare dataCleared: boolean;
+  /**
+   * What the last clearing of browsing data did: all of it, all but the saved passwords,
+   * which a private window or a key store that does not open them keeps, or not all of it.
+   */
+  declare dataCleared: 'done' | 'private' | 'locked' | 'failed' | undefined;
   /** Whether the last home page was not a web address. */
   declare homeError: boolean;
   /** Whether the last name of a font for web pages was not one. */
@@ -623,7 +626,7 @@ export class SettingsPage extends LitElement {
     this.shortcutNote = undefined;
     this.dnsError = false;
     this.customDns = false;
-    this.dataCleared = false;
+    this.dataCleared = undefined;
     this.homeError = false;
     this.webFontError = false;
     this.customSearch = false;
@@ -1057,6 +1060,18 @@ export class SettingsPage extends LitElement {
           'settings.altOpensMenu',
           'settings.altOpensMenuNote',
         ),
+    }),
+    'passwords.offerToSave': (page) => ({
+      render: () =>
+        page.renderToggle(
+          'passwords.offerToSave',
+          'settings.passwordsOfferToSave',
+          'settings.passwordsOfferToSaveNote',
+        ),
+    }),
+    passwords: (page) => ({
+      render: () =>
+        html`<passwords-section .bridge=${page.bridge} .i18n=${page.i18n}></passwords-section>`,
     }),
     'default-browser': (page) => ({
       render: () =>
@@ -2757,7 +2772,7 @@ export class SettingsPage extends LitElement {
         <button
           type="button"
           @click=${() => {
-            this.dataCleared = false;
+            this.dataCleared = undefined;
             dialog()?.showModal();
           }}
         >
@@ -2765,9 +2780,11 @@ export class SettingsPage extends LitElement {
         </button>
       </div>
       ${
-        this.dataCleared
-          ? html`<p class="row note" role="status">${t('settings.clearDataDone')}</p>`
-          : nothing
+        this.dataCleared === undefined
+          ? nothing
+          : this.dataCleared === 'done'
+            ? html`<p class="row note" role="status">${t('settings.clearDataDone')}</p>`
+            : html`<p class="row note" role="alert">${t(clearDataKept[this.dataCleared])}</p>`
       }
       <dialog id="clear-data" aria-labelledby="clear-data-title">
         <form method="dialog" @submit=${(event: SubmitEvent) => void this.clearData(event)}>
@@ -2795,6 +2812,10 @@ export class SettingsPage extends LitElement {
             <input type="checkbox" name="cache" checked />
             ${t('settings.clearDataCache')}
           </label>
+          <label class="check">
+            <input type="checkbox" name="passwords" />
+            ${t('settings.clearDataPasswords')}
+          </label>
           <p class="note">${t('settings.clearDataAll')}</p>
           <div class="buttons">
             <button type="button" @click=${() => dialog()?.close()}>${t('settings.cancel')}</button>
@@ -2816,13 +2837,24 @@ export class SettingsPage extends LitElement {
     const select = form.elements.namedItem('range');
     const range = select instanceof HTMLSelectElement ? select.value : 'hour';
     this.renderRoot.querySelector<HTMLDialogElement>('#clear-data')?.close();
-    await this.bridge?.invoke('settings.clearData', {
-      range,
-      history: checked('history'),
-      cookies: checked('cookies'),
-      cache: checked('cache'),
-    });
-    this.dataCleared = true;
+    let result: unknown;
+    try {
+      result = await this.bridge?.invoke('settings.clearData', {
+        range,
+        history: checked('history'),
+        cookies: checked('cookies'),
+        cache: checked('cache'),
+        passwords: checked('passwords'),
+      });
+    } catch {
+      this.dataCleared = 'failed';
+      return;
+    }
+    const kept =
+      typeof result === 'object' && result !== null && 'passwordsKept' in result
+        ? result.passwordsKept
+        : undefined;
+    this.dataCleared = kept === undefined ? 'done' : kept === 'private' ? 'private' : 'locked';
   }
 
   /** The language of the browser, which takes effect after a restart. */
@@ -3101,6 +3133,13 @@ const policyIgnoredNotes = {
   'not-allowed-as-recommended': 'settings.policyIgnored.recommended',
   'sensitive-requires-machine': 'settings.policyIgnored.machine',
 } as const satisfies Record<NonNullable<SettingView['policyIgnored']>['state'], MessageKey>;
+
+/** What the page says when clearing browsing data did not clear all that it was asked to. */
+const clearDataKept = {
+  private: 'settings.clearDataPasswordsPrivate',
+  locked: 'settings.clearDataPasswordsLocked',
+  failed: 'settings.clearDataFailed',
+} as const satisfies Record<string, MessageKey>;
 
 /** The shortcuts of every command, as the browser tells them. */
 interface ShortcutList {

@@ -1,5 +1,6 @@
 import type { BrowserImporter } from '../import/browser-import.ts';
 import type { ProfileDatabase } from './profile-db.ts';
+import type { VaultDatabase } from './vault-db.ts';
 
 /** The calls that the profile database answers. */
 export type DatabaseApi = Pick<
@@ -30,8 +31,14 @@ export type DatabaseApi = Pick<
 /** The calls that the import from other browsers answers. */
 export type ImportApi = Pick<BrowserImporter, 'findBrowsers' | 'importBrowser'>;
 
+/** The calls that the password vault answers: sealed rows and the wrapped key, no secrets. */
+export type VaultApi = Pick<
+  VaultDatabase,
+  'vaultKey' | 'vaultStoreKey' | 'vaultRows' | 'vaultPut' | 'vaultRemove'
+>;
+
 /** The calls that the data service answers. */
-export type DataApi = DatabaseApi & ImportApi;
+export type DataApi = DatabaseApi & ImportApi & VaultApi;
 
 /** Names of the calls. */
 export type DataMethod = keyof DataApi;
@@ -65,6 +72,14 @@ const importMethods: readonly string[] = [
   'importBrowser',
 ] satisfies readonly (keyof ImportApi)[];
 
+const vaultMethods: readonly string[] = [
+  'vaultKey',
+  'vaultStoreKey',
+  'vaultRows',
+  'vaultPut',
+  'vaultRemove',
+] satisfies readonly (keyof VaultApi)[];
+
 /** A call from the browser process. */
 export interface DataRequest {
   readonly id: number;
@@ -85,13 +100,21 @@ export interface DataResponse {
  * @param db - The database.
  * @param importer - The import from other browsers.
  * @param request - The call.
+ * @param vault - The password vault; without one, its calls are unknown.
  */
-export function answer(db: DatabaseApi, importer: ImportApi, request: DataRequest): DataResponse {
+export function answer(
+  db: DatabaseApi,
+  importer: ImportApi,
+  request: DataRequest,
+  vault?: VaultApi,
+): DataResponse {
   const target = importMethods.includes(request.method)
     ? importer
     : databaseMethods.includes(request.method)
       ? db
-      : undefined;
+      : vaultMethods.includes(request.method)
+        ? vault
+        : undefined;
   const method: unknown = target === undefined ? undefined : Reflect.get(target, request.method);
   if (typeof method !== 'function') {
     return { id: request.id, error: `Unknown method ${request.method}` };

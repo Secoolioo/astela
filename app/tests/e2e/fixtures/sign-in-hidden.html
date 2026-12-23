@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture hidden sign-in</title>
+    <style>
+      /* A password field that nobody sees, which the page gives the focus as it loads. */
+      #invisible {
+        opacity: 0;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+      }
+      /* A transparent password field of a usual size over the button Next. */
+      .lure {
+        position: relative;
+        display: inline-block;
+      }
+      #transparent {
+        opacity: 0;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+      }
+      /* A password field under something else. */
+      .covered {
+        position: relative;
+        display: inline-block;
+      }
+      .cover {
+        position: absolute;
+        inset: 0;
+        background: white;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Hidden sign-in</h1>
+    <form id="hidden">
+      <input name="username" aria-label="Hidden user name" />
+      <input id="invisible" type="password" aria-label="Invisible password" />
+    </form>
+    <form id="lure">
+      <span class="lure">
+        <button type="button">Next</button>
+        <input id="transparent" type="password" aria-label="Transparent password" />
+      </span>
+    </form>
+    <form id="under">
+      <span class="covered">
+        <input id="covered" type="password" aria-label="Covered password" />
+        <span class="cover"></span>
+      </span>
+    </form>
+    <form method="post" action="signed-in.html">
+      <label>User name <input name="username" /></label>
+      <label>Password <input name="password" type="password" /></label>
+    </form>
+    <script>
+      document.getElementById('invisible').focus();
+    </script>
+  </body>
+</html>

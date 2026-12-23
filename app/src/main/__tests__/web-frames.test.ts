@@ -8,12 +8,15 @@ type FrameListener = (event: IpcMainEvent, ...args: unknown[]) => void;
 type ElementsHandler = (event: IpcMainInvokeEvent, payload: unknown) => Promise<unknown>;
 type KeyListener = (event: IpcMainEvent, kind: unknown, request: unknown) => void;
 type MediaListener = (event: IpcMainEvent, keySystem: unknown) => void;
+type PasswordListener = (event: IpcMainEvent, payload: unknown) => void;
 const channels: {
   frame?: FrameListener;
   prompt?: FrameListener;
   elements?: ElementsHandler;
   keys?: KeyListener;
   media?: MediaListener;
+  field?: PasswordListener;
+  submit?: PasswordListener;
 } = {};
 
 vi.mock('electron', () => ({
@@ -23,6 +26,8 @@ vi.mock('electron', () => ({
       if (channel === 'webauthn.request') channels.keys = listener;
       if (channel === 'media.protected') channels.media = listener;
       if (channel === 'page.prompt') channels.prompt = listener;
+      if (channel === 'passwords.field') channels.field = listener;
+      if (channel === 'passwords.submit') channels.submit = listener;
     },
     handle: (channel: string, handler: ElementsHandler) => {
       if (channel === 'blocker.elements') channels.elements = handler;
@@ -36,6 +41,11 @@ const { listenToFrames } = await import('../web-frames.ts');
 function logger(): { readonly logger: SinkLogger; readonly sink: RingBufferLogSink } {
   const sink = new RingBufferLogSink();
   return { logger: new SinkLogger(sink, new ManualClock(), { scope: 'test' }), sink };
+}
+
+/** A frame of a page, with its origin, the frame around it and whether it left its page. */
+function frameOf(origin: string, parent: unknown = null, detached = false): unknown {
+  return { origin, parent, detached, isDestroyed: () => false };
 }
 
 /** The synchronous request of a frame preload, whose answer is the return value. */
@@ -91,7 +101,7 @@ describe('listenToFrames', () => {
       '/app/frame.cjs',
       logger().logger,
       () => undefined,
-      { report, chooseAccount, protectedMedia },
+      { report, chooseAccount, protectedMedia, passwordField: vi.fn(), passwordSubmit: vi.fn() },
     );
     const frame = { origin: 'https://example.com' };
     const sender = { id: 7 };
@@ -127,6 +137,80 @@ describe('listenToFrames', () => {
     const details = { relyingPartyId: 'example.com', accounts: [], frame: null };
     listeners.get('select-webauthn-account')?.({}, details, answer);
     expect(chooseAccount).toHaveBeenCalledWith(details, answer);
+  });
+
+  it('passes on the fields and passwords of sign-in forms that fit their contracts, with the sending frame and its site', () => {
+    const passwordField = vi.fn();
+    const passwordSubmit = vi.fn();
+    listenToFrames(
+      () => Promise.reject(new Error('unused')),
+      '/app/frame.cjs',
+      logger().logger,
+      () => undefined,
+      {
+        report: vi.fn(),
+        chooseAccount: vi.fn(),
+        protectedMedia: vi.fn(),
+        passwordField,
+        passwordSubmit,
+      },
+    );
+    const frame = frameOf('https://example.com');
+    const sender = { id: 7 };
+    const event = { sender, senderFrame: frame } as unknown as IpcMainEvent;
+    const field = { x: 10, y: 20.5, width: 200, height: 24, keyboard: false };
+    channels.field?.(event, field);
+    channels.field?.(event, null);
+    // What a page could send otherwise reaches nothing: a site in the message, values that are
+    // not numbers or too large, and a frame that is gone.
+    for (const wrong of [
+      { ...field, origin: 'https://bank.example' },
+      { ...field, x: Number.NaN },
+      { ...field, width: Number.POSITIVE_INFINITY },
+      { ...field, y: 1e9 },
+      { ...field, keyboard: 'yes' },
+      'field',
+      undefined,
+    ]) {
+      channels.field?.(event, wrong);
+    }
+    channels.field?.({ sender, senderFrame: null } as unknown as IpcMainEvent, field);
+    expect(passwordField.mock.calls).toEqual([
+      [sender, frame, field],
+      [sender, frame, null],
+    ]);
+    const login = { username: 'ana', password: 'secret' };
+    channels.submit?.(event, login);
+    channels.submit?.(event, { username: '', password: 'p' });
+    for (const wrong of [
+      { username: 'ana', password: '' },
+      { username: 'x'.repeat(1025), password: 'secret' },
+      { username: 'ana', password: 'x'.repeat(1025) },
+      { ...login, origin: 'https://bank.example' },
+      { username: 'ana' },
+      [login],
+    ]) {
+      channels.submit?.(event, wrong);
+    }
+    // Only a frame whose site has passwords sends one: not one that is gone or that left its
+    // page, not one inside a frame of another site, and not one without a site of the web.
+    for (const senderFrame of [
+      null,
+      frameOf('https://example.com', null, true),
+      frameOf('https://example.com', frameOf('https://ads.example')),
+      frameOf('https://example.com', frameOf('http://example.com')),
+      frameOf('null'),
+      frameOf('file://'),
+    ]) {
+      channels.submit?.({ sender, senderFrame } as unknown as IpcMainEvent, login);
+    }
+    const inner = frameOf('https://example.com', frameOf('https://example.com'));
+    channels.submit?.({ sender, senderFrame: inner } as unknown as IpcMainEvent, login);
+    expect(passwordSubmit.mock.calls).toEqual([
+      [sender, 'https://example.com', login],
+      [sender, 'https://example.com', { username: '', password: 'p' }],
+      [sender, 'https://example.com', login],
+    ]);
   });
 
   it('answers frames without rules when the answers cannot load, so no page waits forever', async () => {

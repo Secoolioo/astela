@@ -102,6 +102,43 @@ const SecurityKeyPrompt = v.strictObject({
 });
 
 /**
+ * The question to save the password that a sign-in form of a site sent, or to update the saved
+ * password of its user name: the question's number, which its answer names, the site's host
+ * with the port if it has one, and the user name, which people may change. The password itself
+ * stays in the browser process.
+ */
+const SavePasswordPrompt = v.strictObject({
+  kind: v.literal('savePassword'),
+  id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  site: v.pipe(v.string(), v.maxLength(300)),
+  username: v.pipe(v.string(), v.maxLength(1024)),
+  update: v.boolean(),
+  pane: v.optional(OverlayAnchor),
+});
+
+/** The question to save the password of a sign-in. */
+export type SavePasswordPrompt = v.InferOutput<typeof SavePasswordPrompt>;
+
+/**
+ * The saved accounts of a site below a field of its sign-in form, by their user names, the one
+ * used last first, and whether the keyboard asked for them, which gives the list the focus. The
+ * passwords stay in the browser process.
+ */
+const PasswordAccounts = v.strictObject({
+  kind: v.literal('passwordAccounts'),
+  site: v.pipe(v.string(), v.maxLength(300)),
+  accounts: v.pipe(
+    v.array(v.pipe(v.string(), v.maxLength(1024))),
+    v.minLength(1),
+    v.maxLength(100),
+  ),
+  keyboard: v.boolean(),
+});
+
+/** The saved accounts below a field of a sign-in form. */
+export type PasswordAccounts = v.InferOutput<typeof PasswordAccounts>;
+
+/**
  * The popover of the address bar's sign for a page that asked for protected video or music,
  * which Astela cannot play yet, at its button.
  */
@@ -521,6 +558,8 @@ export const OverlayContent = v.nullable(
     LoginPrompt,
     PermissionPrompt,
     SecurityKeyPrompt,
+    SavePasswordPrompt,
+    PasswordAccounts,
     ProtectedMediaPopover,
     PageNotice,
     PageDialog,
@@ -774,6 +813,31 @@ export const AnswerPermission = defineRequest({
   request: v.strictObject({
     id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
     allow: v.boolean(),
+  }),
+  response: v.null(),
+  capability: 'overlay',
+});
+
+/**
+ * Answers the question to save a password that it names: Save or Update with the user name of
+ * its field, or Not now.
+ */
+export const AnswerSavePassword = defineRequest({
+  channel: 'overlay.answerSavePassword',
+  request: v.strictObject({
+    id: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    save: v.boolean(),
+    username: v.pipe(v.string(), v.maxLength(1024)),
+  }),
+  response: v.null(),
+  capability: 'overlay',
+});
+
+/** Fills a saved account of the list below a field of a sign-in form, by its place. */
+export const ChoosePasswordAccount = defineRequest({
+  channel: 'overlay.choosePasswordAccount',
+  request: v.strictObject({
+    index: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(99)),
   }),
   response: v.null(),
   capability: 'overlay',

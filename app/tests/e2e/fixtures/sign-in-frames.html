@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture sign-in frames</title>
+  </head>
+  <body>
+    <h1>Sign-in forms in frames</h1>
+    <!-- The same sign-in form in a frame of the page's own site and in one of another site;
+         localhost is another site than 127.0.0.1. -->
+    <iframe
+      id="same"
+      title="Sign in of this site"
+      src="sign-in.html"
+      width="480"
+      height="240"
+    ></iframe>
+    <iframe id="other" title="Sign in of another site" width="480" height="240"></iframe>
+    <script>
+      // The frame of another site loads from localhost, which reaches the same fixture server.
+      document.getElementById('other').src =
+        `${location.origin.replace('127.0.0.1', 'localhost')}/sign-in.html`;
+    </script>
+  </body>
+</html>

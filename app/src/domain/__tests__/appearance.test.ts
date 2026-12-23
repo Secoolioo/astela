@@ -10,7 +10,7 @@ import {
   oklchFromHex,
 } from '../appearance/accent.ts';
 import { isAccentPreset, presetAccentColors } from '../appearance/accent-presets.ts';
-import { appearanceCss, webFontPreferences } from '../appearance/appearance.ts';
+import { appearanceCss, densitySize, webFontPreferences } from '../appearance/appearance.ts';
 
 const parse = (css: string): { l: number; c: number; h: number } => {
   const match = /^oklch\(([\d.]+)% ([\d.]+) ([\d.]+)\)$/.exec(css);
@@ -190,6 +190,24 @@ describe('appearanceCss', () => {
     });
     expect(css).not.toContain('--font-ui');
     expect(css).not.toContain('color:red');
+  });
+});
+
+describe('densitySize', () => {
+  it('gives the sizes that the style sheet of each density sets, and 0 for another name', () => {
+    expect(densitySize('compact', 'control-large')).toBe(32);
+    expect(densitySize('normal', 'control-large')).toBe(36);
+    expect(densitySize('comfortable', 'space-1')).toBe(6);
+    for (const density of ['compact', 'normal', 'comfortable'] as const) {
+      const css = appearanceCss({
+        accent: accentColors('blue'),
+        density,
+        textSize: 'medium',
+        font: '',
+      });
+      expect(css).toContain(`--control-large:${String(densitySize(density, 'control-large'))}px`);
+    }
+    expect(densitySize('normal', 'no-such-token')).toBe(0);
   });
 });
 
