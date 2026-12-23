@@ -107,4 +107,5 @@ Each rejected option as a bullet point with a short reason.
 | [0065](0065-keyboard-focus-between-the-toolbar-and-the-page.md)        | Keyboard focus between the toolbar and the page                           |
 | [0066](0066-no-way-past-some-certificate-warnings.md)                  | No way past some certificate warnings                                     |
 | [0067](0067-a-larger-clearer-interface.md)                             | A larger, clearer interface                                               |
+| [0074](0074-short-names-in-chunks-of-dependencies.md)                  | Short names in the chunks of dependencies                                 |
 | [0075](0075-blocker-data-measured-apart-from-the-unpacked-size.md)     | Blocker data measured apart from the unpacked size                        |

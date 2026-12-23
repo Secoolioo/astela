@@ -1,5 +1,4 @@
 import { webContents, type WebContents } from 'electron';
-import type { PopoverAnchor } from '../shared/ipc/overlay-anchor.ts';
 import {
   FindInPage,
   OpenBlockerPopover,
@@ -35,7 +34,9 @@ import {
   HoldTopRows,
   OpenSiteInfo,
 } from '../shared/ipc/shell-later-contracts.ts';
+import type { Blocking } from '../domain/blocker/blocking.ts';
 import type { FolderEntry } from '../domain/menus/browser-menu.ts';
+import type { SettingsService } from '../domain/settings/settings-service.ts';
 import type { TabId } from '../domain/tabs/tab-service.ts';
 import type {
   BrowserWindowController,
@@ -45,7 +46,10 @@ import type { Logger } from '../kernel/logging/logger.ts';
 import type { IpcRouter } from '../platform/electron/ipc-router.ts';
 import type { OverlayOptions } from '../platform/electron/overlay.ts';
 import type { Bookmarks } from './bookmarks.ts';
+import type { Downloads } from './downloads.ts';
+import type { PaletteDependencies } from './palette.ts';
 import type { SuggestionDependencies } from './suggestions.ts';
+import type { WebRequests } from './web-requests.ts';
 import type { Workspaces } from './workspaces.ts';
 
 /** What the later requests of the shell need from the composition root. */
@@ -53,34 +57,40 @@ export interface LaterShellDependencies {
   readonly router: IpcRouter;
   readonly windows: WindowManager;
   readonly logger: Logger;
-  /** What the overlays of all windows share, for the menus and the popover of the star. */
+  /** What the overlays of all windows share, for the menus and the popovers. */
   readonly overlay: OverlayOptions;
-  /** Shows the list of downloads of a window at its button. */
-  readonly openDownloads: (window: BrowserWindowController, anchor: PopoverAnchor) => void;
-  /** Accepts the certificate that a page was refused, for this session. */
-  readonly allowCertificate: (contents: WebContents) => boolean;
-  /** Allows the insecure address of a site for the session of a page. */
-  readonly allowInsecure: (contents: WebContents, address: string) => void;
-  /** The bookmarks and folders in a folder of the bookmarks bar. */
-  readonly folderContents: (folder: number) => readonly FolderEntry[];
+  /** The settings, which the popovers of the content blocker and of a site show and change. */
+  readonly settings: SettingsService;
+  /** Whether the content blocker works on a page. */
+  readonly blocking: (url: string) => Blocking;
+  /** The list of downloads, which loads with the first download or with its button. */
+  readonly downloads: () => Promise<Downloads>;
+  /** The code for the requests of web pages, which loads before the first web page. */
+  readonly web: () => Promise<WebRequests>;
+  /** The code for the requests of web pages once it has loaded, or `undefined` before. */
+  readonly loadedWeb: () => WebRequests | undefined;
   /** The bookmarks of the browser process, which load with the first of their users. */
   readonly bookmarks: () => Promise<Bookmarks>;
+  /** The bookmarks once they have loaded, or `undefined` before. */
+  readonly loadedBookmarks: () => Bookmarks | undefined;
   /** The code of the workspaces, which loads with its first use. */
   readonly workspaces: () => Promise<Workspaces>;
-  /** Where the suggestions of the address bar come from. */
-  readonly suggestions: Omit<SuggestionDependencies, 'router' | 'windows'>;
-  /** Opens the content blocker's popover of a window at its button. */
-  readonly openShieldPopover: (
-    window: BrowserWindowController,
-    anchor: PopoverAnchor,
-  ) => Promise<void>;
-  /** Opens site information for the page of a window's active tab at the chip of its connection. */
-  readonly openSiteInfo: (window: BrowserWindowController, anchor: PopoverAnchor) => Promise<void>;
+  /** Where the address bar finds pages: where the command palette finds them. */
+  readonly pages: Pick<PaletteDependencies, 'target' | 'history' | 'bookmarks'>;
   /**
    * Asks the pages of tabs what only they can tell before the tabs go to sleep, such as a video
    * in picture in picture that a page started itself.
    */
   readonly beforeSleep: (window: BrowserWindowController, ids: readonly TabId[]) => Promise<void>;
+  /**
+   * Shows a video of a tab's page in picture in picture, or ends picture in picture, as the
+   * button next to the address bar showed when it was clicked: `pressed` ends it.
+   */
+  readonly togglePictureInPicture: (
+    window: BrowserWindowController,
+    tabId: TabId,
+    pressed: boolean,
+  ) => void;
 }
 
 /**
@@ -90,11 +100,13 @@ export interface LaterShellDependencies {
  */
 export function registerLaterShellHandlers(dependencies: LaterShellDependencies): void {
   const { router, windows } = dependencies;
+  // A folder of the bookmarks bar shows the bookmarks that loaded with the bar.
   const menus = {
     windows,
     router,
     overlay: dependencies.overlay,
-    folderContents: dependencies.folderContents,
+    folderContents: (folder: number): readonly FolderEntry[] =>
+      dependencies.loadedBookmarks()?.contents(folder) ?? [],
   };
   const windowOf = (sender: WebContents): BrowserWindowController => {
     const window = windows.forShell(sender);
@@ -117,20 +129,27 @@ export function registerLaterShellHandlers(dependencies: LaterShellDependencies)
     ToggleReader,
     (_request, { sender }) => (windowOf(sender).execute('reader.toggle'), null),
   );
-  router.handle(
-    TogglePictureInPicture,
-    ({ pressed }, { sender }) => (windowOf(sender).togglePictureInPicture(pressed), null),
-  );
+  // The commands of the windows have loaded, so the button waits for none of them.
+  router.handle(TogglePictureInPicture, ({ pressed }, { sender }) => {
+    const window = windowOf(sender);
+    const active = window.tabs.active;
+    if (active !== undefined) dependencies.togglePictureInPicture(window, active.id, pressed);
+    return null;
+  });
   // What holds the rows that hide open in the shell: the pointer over them, and the focus.
   router.handle(HoldTopRows, (holds, { sender }) => (windowOf(sender).rows?.hold(holds), null));
   router.handle(
     GetFavicon,
     async ({ key }, { sender }) => (await windowOf(sender).favicon(key)) ?? null,
   );
-  const suggestions = {
-    ...dependencies.suggestions,
+  // The address bar suggests the ten most relevant of the visited pages that match.
+  const suggestions: SuggestionDependencies = {
     router,
-    windows: (): readonly BrowserWindowController[] => windows.all,
+    overlay: dependencies.overlay,
+    windows: () => windows.all,
+    target: (text) => dependencies.pages.target(text),
+    history: (text) => dependencies.pages.history(text, 10),
+    bookmarks: () => dependencies.pages.bookmarks(),
   };
   router.handle(SuggestAddresses, async ({ text, tabId, ...place }, { sender }) => {
     const window = windowOf(sender);
@@ -279,15 +298,27 @@ export function registerLaterShellHandlers(dependencies: LaterShellDependencies)
   });
   router.handle(OpenDownloads, (anchor, { sender }) => {
     const window = windows.forShell(sender);
-    if (window !== undefined) dependencies.openDownloads(window, anchor);
+    if (window !== undefined)
+      void dependencies.downloads().then((list) => list.open(window, anchor));
     return null;
   });
+  // A page whose certificate was refused, or whose site has no secure address, is a web page,
+  // which the code for the requests of web pages loaded before.
   router.handle(ProceedUnsafely, ({ tabId }, { sender }) => {
-    windows.forShell(sender)?.proceedUnsafely(tabId, dependencies.allowCertificate);
+    windows
+      .forShell(sender)
+      ?.proceedUnsafely(
+        tabId,
+        (contents) => dependencies.loadedWeb()?.certificates.allow(contents) === true,
+      );
     return null;
   });
   router.handle(ProceedInsecurely, ({ tabId }, { sender }) => {
-    windows.forShell(sender)?.proceedInsecurely(tabId, dependencies.allowInsecure);
+    windows
+      .forShell(sender)
+      ?.proceedInsecurely(tabId, (contents, address) =>
+        dependencies.loadedWeb()?.httpsFirst.allow(contents, address),
+      );
     return null;
   });
   router.handle(OpenBookmarkFolder, async ({ id, from, ...anchor }, { sender }) => {
@@ -297,14 +328,38 @@ export function registerLaterShellHandlers(dependencies: LaterShellDependencies)
     openFolderMenu(window, anchor, { id, from }, menus);
     return null;
   });
+  // The popovers of the content blocker and of a site work with the code for web pages.
   router.handle(OpenBlockerPopover, async (anchor, { sender }) => {
     const window = windows.forShell(sender);
-    if (window !== undefined) await dependencies.openShieldPopover(window, anchor);
+    if (window === undefined) return null;
+    const { openShieldPopover } = await import('./shield-popover.ts');
+    openShieldPopover(window, anchor, {
+      windows,
+      router,
+      overlay: dependencies.overlay,
+      settings: dependencies.settings,
+      blocker: (await dependencies.web()).blocker,
+      blocking: dependencies.blocking,
+    });
     return null;
   });
   router.handle(OpenSiteInfo, async (anchor, { sender }) => {
     const window = windows.forShell(sender);
-    if (window !== undefined) await dependencies.openSiteInfo(window, anchor);
+    if (window === undefined) return null;
+    const [{ openSiteInfo }, web] = await Promise.all([
+      import('./site-info.ts'),
+      dependencies.web(),
+    ]);
+    await openSiteInfo(window, anchor, {
+      windows,
+      router,
+      overlay: dependencies.overlay,
+      settings: dependencies.settings,
+      blocker: web.blocker,
+      blocking: dependencies.blocking,
+      web,
+      logger: dependencies.logger,
+    });
     return null;
   });
   // The pop-up blocker is part of the code for web pages, which has loaded before it blocked

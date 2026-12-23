@@ -7,11 +7,18 @@ import type {
 import { acceleratorOf, shortcutsOf } from '../shared/menu-shortcuts.ts';
 import type { WindowCommand } from '../shared/shortcuts.ts';
 import type { PolicyService } from '../domain/policy/policy-service.ts';
+import type { SettingsService } from '../domain/settings/settings-service.ts';
 import type { UpdateController } from '../domain/updates/update-controller.ts';
 import type { UpdateState } from '../domain/updates/update-service.ts';
 import type { Disposable } from '../shared/disposable.ts';
 import type { Translator } from '../shared/i18n/i18n.ts';
 import { translatorFor, type MessageKey } from './i18n/i18n.ts';
+import {
+  CommandPaletteSetting,
+  PictureInPictureEnabledSetting,
+  ReaderEnabledSetting,
+  SplitViewSetting,
+} from './core-settings.ts';
 
 /** The shortcut of a command that a menu shows: the first that Electron can write. */
 function acceleratorFor(
@@ -330,4 +337,31 @@ export function macMenuBar(
       ],
     },
   ]);
+}
+
+/**
+ * The menu bar of macOS as the shortcuts, the settings and the policies are now, whose items
+ * run their commands with {@link runFromMenuBar}. The browser makes it again when they change.
+ * @param deps - The windows, the shortcuts, the settings, the policies and the updates.
+ */
+export function currentMacMenuBar(deps: {
+  readonly windows: Pick<WindowManager, 'lastUsed' | 'open'>;
+  readonly shortcuts: ReadonlyMap<string, WindowCommand>;
+  readonly settings: SettingsService;
+  readonly policies: Pick<PolicyService, 'getMandatory'>;
+  readonly openPrivateWindow: () => void;
+  readonly updates: () => AboutUpdates | undefined;
+}): Menu {
+  const { settings } = deps;
+  return macMenuBar(
+    (command) => runFromMenuBar(deps.windows, command, deps.openPrivateWindow, deps.updates),
+    deps.shortcuts,
+    {
+      palette: settings.get(CommandPaletteSetting),
+      splitView: settings.get(SplitViewSetting),
+      reader: settings.get(ReaderEnabledSetting),
+      pictureInPicture: settings.get(PictureInPictureEnabledSetting),
+      policies: deps.policies,
+    },
+  );
 }

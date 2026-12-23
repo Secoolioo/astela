@@ -1,7 +1,7 @@
 import {
   NewTabBackground,
   type NewTabBackground as NewTabBackgroundValue,
-} from '../shared/ipc/newtab-contracts.ts';
+} from '../shared/newtab-background.ts';
 import {
   CustomTheme,
   themeIds,
