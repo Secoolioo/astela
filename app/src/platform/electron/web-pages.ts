@@ -48,10 +48,10 @@ function watch(host: WindowHost, id: TabId, view: WebContentsView, adopted: bool
   options.activity?.()?.watch(contents);
   // The input that people give the page lets it open a window.
   followActivation(contents);
-  // The frame preload keeps every document that a web page loads from moving the window. A
-  // page that a script opened shows what the script wrote into its first, empty document,
-  // in which no preload runs, and every document gets the style sheet again once it is
-  // parsed, in case no preload ran in it either.
+  // The frame preload keeps the documents that it runs in from moving the window. A page that
+  // a script opened can show what the script wrote into its first, empty document, which runs
+  // no preload when the script gave an address that has not loaded yet, and every document
+  // gets the style sheet again once it is parsed, in case no preload ran in it either.
   if (adopted) keepAppRegionsOut(contents);
   contents.on('dom-ready', () => keepAppRegionsOut(contents));
   // The shield counts the blocked requests of the document on screen, from its commit on, and

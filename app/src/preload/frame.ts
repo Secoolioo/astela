@@ -11,8 +11,10 @@ import { startOver, watchTabOut } from './tab-out.ts';
 
 /**
  * Runs in the frames of web pages, top frames and iframes alike, apart from the documents that
- * Electron gives no preload: an iframe that keeps its first, empty document, which a script can
- * fill, and the first, empty document of a page that a script opened. It first keeps the frame
+ * Electron gives no preload, such as an iframe that keeps its first, empty document, which a
+ * script can fill, and the first, empty document of a page that a script opened with an address,
+ * before the address loads. A page that a script opened without an address, or with
+ * `about:blank`, runs it from its first document on. It first keeps the frame
  * from marking parts of the window that move it, whether the content blocker is on or not,
  * gives the page a `prompt()` that asks the browser, and then applies the content blocker's
  * rules for the frame's address: element hiding rules as a style sheet, and scriptlets in the
@@ -134,7 +136,9 @@ preloadEvents.once('document-start', installPrompt);
  * the page may open a window for it (ADR 0061): screen readers and voice control click through
  * the accessibility of a page, which no input event of the browser process shows. A page cannot
  * claim one by itself, as only the input of a person activates a frame, and a window that it
- * opens uses the activation up. The browser hears of it at most every 100 ms.
+ * opens uses the activation up. The browser hears of it at most every 100 ms. `document.open()`,
+ * which `document.write()` calls in a document that has loaded, removes this listener with the
+ * other listeners of the window, so a document that a script wrote anew reports no clicks.
  */
 let activatedAt = -Infinity;
 window.addEventListener(

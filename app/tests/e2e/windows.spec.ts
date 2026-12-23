@@ -492,6 +492,41 @@ test('lets a click that only the page sees open one window, as a screen reader c
   }
 });
 
+test('lets a click that only the page sees open a window from a blank page that a page opened and filled', async () => {
+  const browser = await launch();
+  try {
+    const url = `${server.origin}/popunder.html?ways=`;
+    const page = await open(browser, url);
+    // A click opens a page without an address, which the page fills with elements. The frame
+    // preload runs in its first document and reports the clicks there.
+    await page.evaluate(() => {
+      const button = document.createElement('button');
+      button.textContent = 'Open a blank page';
+      button.addEventListener('click', () => {
+        const blank = window.open('', '_blank');
+        if (blank !== null) {
+          blank.document.body.innerHTML =
+            '<button onclick="window.open(\'/opened.html?blank\')">Open from the blank page</button>';
+        }
+      });
+      document.body.append(button);
+    });
+    await page.getByRole('button', { name: 'Open a blank page' }).click();
+    await expect(browser.shell.getByRole('tab')).toHaveCount(2);
+    const blank = await waitForPage(browser, (address) => address === 'about:blank');
+    // A click as a screen reader gives one, without an input event of the browser process.
+    await blank.evaluate(() => document.querySelector('button')?.click());
+    await expect(browser.shell.getByRole('tab')).toHaveCount(3);
+    expect(await blockedByTab(browser)).toEqual([
+      [url, 0],
+      ['about:blank', 0],
+      [`${server.origin}/opened.html?blank`, 0],
+    ]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('counts a blocked pop-up whose address is too long to list, and offers to allow its site', async () => {
   const browser = await launch();
   try {

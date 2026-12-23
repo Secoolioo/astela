@@ -26,12 +26,13 @@ export interface BlockerFrames {
 }
 
 /**
- * Connects the content blocker to the frames of web pages. Every web frame runs the frame
- * preload, which asks for its rules once, synchronously, so scriptlets run before the page's
- * own scripts, and later reports its elements. The answers depend only on the frame's own
- * address, which the browser process reads from the frame instead of trusting the message,
- * and frames of the browser's own pages get nothing. The channels themselves are there from
- * the start (`web-frames.ts`); these answers load with the code for the requests of web pages.
+ * Connects the content blocker to the frames of web pages. The frame preload, which runs in
+ * them apart from the documents that Electron gives no preload (`frame.ts`), asks for its rules
+ * once, synchronously, so scriptlets run before the page's own scripts, and later reports its
+ * elements. The answers depend only on the frame's own address, which the browser process
+ * reads from the frame instead of trusting the message, and frames of the browser's own pages
+ * get nothing. The channels themselves are there from the start (`web-frames.ts`); these
+ * answers load with the code for the requests of web pages.
  * @param blocker - The content blocker.
  * @param isWebSession - Tells whether a session holds web content.
  * @param blocksCookies - Whether an embedded frame of another site than its page gets no
@@ -55,9 +56,8 @@ export function blockerFrames(
       const url = frame?.url ?? '';
       const top = topUrl(frame);
       // Only an embedded frame can be another site than its page. Frames without an address
-      // of their own, such as about:blank ones that a script fills, have the origin of the
-      // frame that made them, so they count as its site. When the answer fails, the frame
-      // gets no cookies.
+      // of their own, such as those of srcdoc, have the origin of the frame that made them, so
+      // they count as its site. When the answer fails, the frame gets no cookies.
       const cookies =
         frame === null || frame.parent === null
           ? Promise.resolve(false)
