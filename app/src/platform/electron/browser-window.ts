@@ -568,6 +568,8 @@ export interface WindowCommands {
   forgetHistories(host: WindowHost): void;
   /** Runs an item of the menu of a tab. */
   tabAction(host: WindowHost, id: TabId, action: TabAction): void;
+  /** Mutes the sound of a tab, or turns it on again. */
+  setMuted(host: WindowHost, id: TabId, muted: boolean): void;
   /** Moves the divider of the split view that the content area shows. */
   resizeSplit(host: WindowHost, tabId: TabId, ratio: number, done: boolean): void;
   /** Where the page of a tab lies while the content area shows a split view. */
@@ -1733,18 +1735,6 @@ export class BrowserWindowController implements Disposable, TabViewPort {
     }
   }
 
-  /**
-   * Shows a video of the active tab in picture in picture, or ends picture in picture, as the
-   * button next to the address bar showed when it was clicked, in the turn of the commands.
-   * @param pressed - Whether the button showed itself pressed: it then ends picture in picture.
-   */
-  togglePictureInPicture(pressed: boolean): void {
-    laterCodeOf(this.options).commands.runInTurn(() => {
-      const active = this.tabs.active;
-      if (active !== undefined) this.options.onPictureInPictureCommand?.(this, active.id, pressed);
-    });
-  }
-
   /** Runs a command that moves the focus, or changes the state of the window itself. */
   private executeNow(command: CommandNow): void {
     const active = this.tabs.active;
@@ -2473,9 +2463,7 @@ export class BrowserWindowController implements Disposable, TabViewPort {
    * @param muted - Whether the sound is muted.
    */
   setMuted(id: TabId, muted: boolean): void {
-    const contents = this.entries.get(id)?.view.webContents;
-    if (contents !== undefined && !contents.isDestroyed()) contents.setAudioMuted(muted);
-    this.tabs.update(id, { muted });
+    this.withCommands((code, host) => code.setMuted(host, id, muted));
   }
 
   /** Forgets the icon of a tab's page, and stops loading it, once the tab no longer shows it. */

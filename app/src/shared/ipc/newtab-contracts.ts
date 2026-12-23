@@ -1,31 +1,16 @@
 import * as v from 'valibot';
+import { NewTabBackground } from '../newtab-background.ts';
 import { defineEvent, defineRequest } from './contract.ts';
+
+// The requests and the event of the new tab page load with its handlers, at its first request
+// or the first change of what it shows, so the browser does not read them at its start;
+// `newTabChannels` names the requests.
 
 /** A tile of the new tab page: a web page that it opens. */
 const Tile = v.strictObject({
   title: v.pipe(v.string(), v.maxLength(64)),
   url: v.pipe(v.string(), v.maxLength(8192), v.regex(/^https?:\/\/\S+$/i)),
 });
-
-/** A color that people chose, as `#rrggbb`. */
-const Hex = v.pipe(v.string(), v.regex(/^#[0-9a-f]{6}$/i));
-
-/**
- * The background of the new tab page: none, one color, a gradient of two, or an image that
- * the browser copied into the profile, by its file name there.
- */
-export const NewTabBackground = v.variant('kind', [
-  v.strictObject({ kind: v.literal('none') }),
-  v.strictObject({ kind: v.literal('color'), color: Hex }),
-  v.strictObject({ kind: v.literal('gradient'), from: Hex, to: Hex }),
-  v.strictObject({
-    kind: v.literal('image'),
-    file: v.pipe(v.string(), v.regex(/^background-[0-9a-f]{16}\.(?:png|jpg|webp|gif|avif)$/)),
-  }),
-]);
-
-/** The background of the new tab page. */
-export type NewTabBackground = v.InferOutput<typeof NewTabBackground>;
 
 /**
  * What the new tab page shows: the name of the search engine, `null` for a custom one,

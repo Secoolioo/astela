@@ -14,6 +14,7 @@ import {
 } from '../domain/updates/update-policies.ts';
 import {
   UpdateService,
+  updateFormat,
   updateMode,
   type UpdateEngine,
   type UpdateHooks,
@@ -22,7 +23,6 @@ import { UpdateController } from '../domain/updates/update-controller.ts';
 import { parseVersion } from '../domain/updates/version.ts';
 import { Ed25519Verifier } from '../platform/updates/ed25519-verifier.ts';
 import { JsonFeedStateStore } from '../platform/updates/feed-state.ts';
-import { updateFormat } from '../platform/updates/install-type.ts';
 import type { PackageDownloader, Rollback } from '../platform/updates/rollback.ts';
 import { NetFeedFetcher } from '../platform/updates/net-feed-fetcher.ts';
 import { brand } from '../shared/brand.ts';
