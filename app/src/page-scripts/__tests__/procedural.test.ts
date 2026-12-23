@@ -62,6 +62,7 @@ function fakeDocument(
   readyState: DocumentReadyState,
 ): { readonly document: object; readonly loaded: () => void } {
   const listeners: (() => void)[] = [];
+  vi.stubGlobal('Element', FakeRoot);
   vi.stubGlobal(
     'Document',
     class {
