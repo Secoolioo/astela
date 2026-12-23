@@ -23,7 +23,7 @@ There is no master password in this version; it may come later.
 
 ### When the key store no longer opens them
 
-While the keyring is locked, or when you did not allow Astela to use the key store of your system as it asked, the Passwords section says that the saved passwords cannot be opened now. Unlock the key store, or allow Astela to use it, and open the page again.
+When you did not allow Astela to use the key store of your system as it asked, the Passwords section says that the saved passwords cannot be opened now. Unlock the key store, or allow Astela to use it, and open the page again. When the keyring of a Linux desktop does not run or is locked, the section says so: start or unlock it, and restart Astela.
 
 If the key is lost for good, as after a move of your profile to another computer, also from Windows or macOS to Linux, or a reset of the keyring, the saved passwords cannot be opened again. Clear them with [Clear browsing data](#clearing-browsing-data), **All time** and **Saved passwords**, which works without the key store; then Astela makes a new key and saves passwords again. As long as saved passwords need the old key, Astela keeps it, in case the key store opens it again.
 

@@ -17,6 +17,7 @@ vi.mock('electron', () => ({
     decryptStringAsync: (wrapped: Buffer) => {
       const text = wrapped.toString();
       storage.decrypted.push(text);
+      if (!text.startsWith(storage.tag)) return Promise.reject(new Error('Wrong key'));
       return Promise.resolve({ result: text.slice(3), shouldReEncrypt: false });
     },
   },
@@ -85,6 +86,22 @@ describe('systemKeyStore', () => {
     expect(Buffer.from(db.vaultKey() ?? []).toString('latin1')).toMatch(/^v11/);
     // The key marked v10 was never opened.
     expect(storage.decrypted.filter((text) => text.startsWith('v10'))).toEqual([]);
+  });
+
+  it('says that the keyring is missing while none answers for a key that one protects, and that the key is lost while one answers', async () => {
+    runOn('linux');
+    const { systemKeyStore } = await import('../passwords-keys.ts');
+    const wrapped = Buffer.from('v11key');
+    // The keyring does not run or stays locked, so Chromium has only its fixed key.
+    storage.tag = 'v10';
+    await expect(systemKeyStore.unwrap(wrapped)).rejects.toMatchObject({ kind: 'no-key-store' });
+    // Another keyring answers, as after a reset or on another computer.
+    storage.tag = 'v11 of another keyring';
+    await expect(systemKeyStore.unwrap(wrapped)).rejects.toThrow('Wrong key');
+    // The other systems have no keyring to ask for.
+    runOn('darwin');
+    storage.tag = 'v10';
+    await expect(systemKeyStore.unwrap(wrapped)).rejects.toThrow('Wrong key');
   });
 
   it('takes keys marked v10 on Windows and macOS, whose key stores mark their keys so', async () => {

@@ -42,6 +42,20 @@ async function protect(plain: string): Promise<Uint8Array> {
 }
 
 /**
+ * Tells the two reasons apart why a stored key does not open on Linux: without a keyring that
+ * answers, the keyring is what is missing, as it may open the key once it runs and is unlocked
+ * and the browser starts again; with one, the key is lost. Protecting a text of no worth tells.
+ * @throws A {@link VaultError} when no keyring answers.
+ */
+async function needKeyring(): Promise<void> {
+  try {
+    await protect('keyring');
+  } catch {
+    throw new VaultError('no-key-store', 'No keyring answers to open the stored key');
+  }
+}
+
+/**
  * The key store of the system, through the asynchronous calls of Electron's `safeStorage`: the
  * keychain on macOS, DPAPI on Windows and the keyring of the desktop on Linux. The synchronous
  * calls, which Electron deprecated, are never used.
@@ -52,19 +66,18 @@ export const systemKeyStore: KeyStore = {
   wrap: protect,
   async unwrap(wrapped) {
     if (underFixedKey(wrapped)) {
-      // A key that a keyring never protected is not used, also when it was stored before. While
-      // a keyring answers, it counts as a key that the key store does not open, as does the key
-      // of a profile from Windows or macOS, which has the same mark: only clearing the saved
-      // passwords helps then. While none answers, the keyring is what is missing. Protecting a
-      // text of no worth tells which it is.
-      try {
-        await protect('keyring');
-      } catch {
-        throw new VaultError('no-key-store', 'No keyring protects the stored key');
-      }
+      // A key that a keyring never protected is not used, also when it was stored before, nor is
+      // the key of a profile from Windows or macOS, which has the same mark: it counts as a key
+      // that the key store does not open, so only clearing the saved passwords helps.
+      await needKeyring();
       throw new Error('The keyring did not protect the stored key');
     }
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(wrapped));
-    return { plain: result, again: shouldReEncrypt };
+    try {
+      const opened = await safeStorage.decryptStringAsync(Buffer.from(wrapped));
+      return { plain: opened.result, again: opened.shouldReEncrypt };
+    } catch (error) {
+      if (process.platform === 'linux') await needKeyring();
+      throw error;
+    }
   },
 };
