@@ -47,11 +47,11 @@ There is no **Never for this site** yet.
 
 Astela never fills in a form by itself when a page opens. Click into the user name or the password field of a sign-in form, or press the Down arrow key there, and a list below the field shows the user names that you saved for exactly this site: the same `https` or `http`, host and port, so a password saved for `https://example.com` is not offered on `http://example.com` or on `https://www.example.com`. Click a user name, and Astela fills in the user name and the password. With the keyboard, the Down arrow key in the field takes you into the list, the next Down arrow key to the first user name, and Enter chooses the one that you are on; Space chooses nothing. Escape closes the list, and so does a click elsewhere or a scroll of the page. The list holds user names only, the most recently used first.
 
-So that a page cannot make you choose an account without seeing where it goes:
+To make it hard for a page to have you choose an account without seeing where it goes:
 
 - The list takes a choice only half a second after it shows. Until then, a click or Enter on a user name does nothing.
-- A field that the page hides, makes transparent or very small gets no list, and neither does a field that something else on the page covers when you press the Down arrow key in it.
-- Astela fills in only the form of the field that you clicked into or pressed the key in, and only while that field still shows and has the focus. If the page hid the field or moved the focus away, it fills in nothing.
+- A field gets no list while the page hides it, gives it an opacity of 0 or makes it smaller than 8 pixels, and the Down arrow key opens none in a field under another part of the page that would take a click there. A page can still make a field hard to see in other ways, such as with colors, filters or a picture on top that lets clicks through. So choose a user name only when you expect the list where it shows.
+- Astela fills in only the form of the field that you clicked into or pressed the key in, and only while that field still passes the same checks and has the focus. If the page hid the field or moved the focus away, it fills in nothing.
 
 A sign-in form in a frame of a page gets the list only when the frame and the whole page around it belong to the same site; a frame of another site gets nothing, even when you saved a password for its site.
 

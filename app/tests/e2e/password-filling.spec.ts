@@ -479,8 +479,21 @@ test('fills nothing into a field that the page hid or took the focus from after 
     });
     await expect(username).toHaveValue('');
     await expect(password).toHaveValue('');
-    // The page gives the focus to its button.
+    // The page covers the field, which the Down arrow key opened the list for.
     await password.evaluate((field) => (field.style.opacity = ''));
+    await chooseAfter(browser, page, async () => {
+      await password.evaluate((field) => {
+        const { left, top, width, height } = field.getBoundingClientRect();
+        const cover = document.createElement('div');
+        cover.id = 'cover';
+        cover.style.cssText = `position: fixed; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; background: white`;
+        document.body.append(cover);
+      });
+    });
+    await expect(username).toHaveValue('');
+    await expect(password).toHaveValue('');
+    // The page gives the focus to its button.
+    await page.evaluate(() => document.getElementById('cover')?.remove());
     await chooseAfter(browser, page, async () => {
       await page.getByRole('button', { name: 'Sign in' }).evaluate((button) => button.focus());
     });
@@ -527,6 +540,47 @@ test('saves the password that the person typed last, also after a button showed 
     await (await saveQuestion(browser)).getByRole('button', { name: 'Save' }).click();
     settings = await openSettings(browser);
     await expectSaved(settings, 2);
+    await expectPassword(settings, `bo · ${siteOf()}`, 'half-and-more');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('asks to save the shown password of a form that hides it again as it is sent', async () => {
+  const browser = await start();
+  try {
+    const page = await open(browser, `${server.origin}/sign-in-show.html?hide`);
+    const password = page.getByLabel('Password', { exact: true });
+    await page.getByLabel('User name', { exact: true }).fill('ana');
+    await password.fill('hunter3');
+    await page.getByRole('button', { name: 'Show password' }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await password.fill('hunter2');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveTitle('Fixture signed in');
+    await (await saveQuestion(browser)).getByRole('button', { name: 'Save' }).click();
+    const settings = await openSettings(browser);
+    await expectSaved(settings, 1);
+    await expectPassword(settings, `ana · ${siteOf()}`, 'hunter2');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('asks to save the shown password of a form that puts the password field back as Enter sends it, and stays', async () => {
+  const browser = await start();
+  try {
+    const page = await open(browser, `${server.origin}/sign-in-show.html?hide`);
+    await page.getByLabel('Other user name').fill('bo');
+    await page.getByLabel('Other password', { exact: true }).fill('half');
+    await page.getByRole('button', { name: 'Show the other password' }).click();
+    const plain = page.getByLabel('Other password as text');
+    await plain.fill('half-and-more');
+    await plain.press('Enter');
+    await expect(plain).toBeHidden();
+    await (await saveQuestion(browser)).getByRole('button', { name: 'Save' }).click();
+    const settings = await openSettings(browser);
+    await expectSaved(settings, 1);
     await expectPassword(settings, `bo · ${siteOf()}`, 'half-and-more');
   } finally {
     await browser.close();

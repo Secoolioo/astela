@@ -7,15 +7,19 @@
  * A click into the user name or the password field of a sign-in form, or the Down arrow key in
  * one, asks the browser for the saved accounts of the frame's site, which it lists below the
  * field; the list closes when the field loses the focus, on Escape, or when the page scrolls.
- * Only a field that shows asks: one that is hidden, transparent or smaller than a few pixels, as
- * a page could put over a button or give the focus with a script, gets no list. The browser
- * sends the account that the person chose to this frame alone, which fills it into the form of
- * that field while the field still shows and has the focus. The password that a person typed
- * goes to the browser, which may ask to save it, once the person sent the form, pressed Enter in
- * it or clicked a button, and then the page left, or the field left the page within ten seconds:
- * the signs of a sign-in that Chrome looks for as well. A button that shows the password as text,
- * or hides it again, sends nothing, and what the person types after a send is what the next send
- * takes.
+ * A field that is hidden, has an opacity of 0 or is smaller than a few pixels, as a page could
+ * put over a button or give the focus with a script, gets no list. A page can still make a field
+ * hard to see in other ways, such as with filters or colors: the choice of the person in the
+ * browser's own list is what guards the passwords. The browser sends the account that the person
+ * chose to this frame alone, which fills it into the form of that field while the field still
+ * passes these checks and has the focus.
+ *
+ * The password that a person typed goes to the browser, which may ask to save it, once the
+ * person sent the form, pressed Enter in it or clicked a button, and then the page left, or the
+ * field left the page within ten seconds: the signs of a sign-in that Chrome looks for as well. A
+ * button that shows the password as text, or hides it again, sends nothing, unless its click sent
+ * the form, as pages hide the password again when their form is sent. What the person types after
+ * a send is what the next send takes.
  */
 
 /** The fields of a sign-in form: its first password field, and the user name field before it. */
@@ -55,7 +59,7 @@ const textTypes = new Set(['text', 'email', 'tel']);
  */
 const secrets = new WeakSet<HTMLInputElement>();
 
-/** What hides an element for the checks of visibility: CSS, and full transparency. */
+/** What hides an element for the checks of visibility: CSS, and an opacity of 0. */
 const hidden = { opacityProperty: true, visibilityProperty: true };
 
 /**
@@ -101,14 +105,14 @@ function elementOf(event: Event): EventTarget | undefined {
 
 /**
  * Where a field lies, in the CSS pixels of the top frame of its page, through the frames of the
- * same site around it, while the person can mean it: while it has the focus, is at least
- * `minSize` pixels each way, and neither it nor a frame around it is hidden or fully
- * transparent. A key, which the person did not aim at the field, also needs the middle of the
- * field in view of each frame and not under anything else; a click on the field shows as much.
- * The browser lists nothing for a frame inside one of another site.
+ * same site around it, while it has the focus, is at least `minSize` pixels each way, and
+ * neither it nor a frame around it is hidden or has an opacity of 0. A key, which the person did
+ * not aim at the field, also needs a click on the middle of the field to reach it in each frame,
+ * so not one out of view or under an element that takes the click. The browser lists nothing for
+ * a frame inside one of another site.
  * @param field - The field.
  * @param key - Whether a key asked, rather than a click.
- * @returns Where the field lies, or `undefined` while it does not show.
+ * @returns Where the field lies, or `undefined` while it does not pass these checks.
  */
 function placeOf(
   field: HTMLInputElement,
@@ -162,10 +166,14 @@ function put(field: HTMLInputElement | undefined, value: string): void {
 export function watchSignIns(target: Window, messages: SignInMessages): void {
   /** The field that asked for the saved accounts last, which the chosen one fills. */
   let asked: HTMLInputElement | undefined;
+  /** Whether a key asked for them, rather than a click. */
+  let askedByKey = false;
   /** Whether the browser lists the accounts below it. */
   let listed = false;
   /** The password field that the person typed into last. */
   let typed: HTMLInputElement | undefined;
+  /** Whether the form of that field was sent since the last click on a button. */
+  let submitted = false;
   /** What the form sent, once the sign-in shows that it went through. */
   let login: { username: string; password: string } | undefined;
   let checks: ReturnType<typeof setInterval> | undefined;
@@ -179,6 +187,7 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     const place = placeOf(field, keyboard);
     if (place === undefined) return;
     asked = field;
+    askedByKey = keyboard;
     listed = true;
     messages.send('passwords.field', { ...place, keyboard });
     target.addEventListener('scroll', hide, { capture: true, passive: true, once: true });
@@ -227,12 +236,15 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
         element.closest('button,[type=submit],[type=image],[role=button]') !== null
       ) {
         sent();
+        submitted = false;
         // A button that showed the password as text, or hid it again, sent nothing: the field
         // that shows the password now, in place of the other one or as itself with another
-        // type, holds what the person types on.
+        // type, holds what the person types on. A click that sent the form, whose event comes
+        // before the timer, did sign in, also when the page hid the password again for it.
         const scope = scopeOf(field);
         const type = field.type;
         setTimeout(() => {
+          if (submitted) return;
           const visible = field.getClientRects().length > 0;
           if (typed !== field || field.value === '' || (field.type === type && visible)) return;
           const shown = visible
@@ -284,7 +296,9 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
   target.addEventListener(
     'submit',
     (event) => {
-      if (event.isTrusted && typed !== undefined && typed.form === event.target) sent();
+      if (!event.isTrusted || typed === undefined || typed.form !== event.target) return;
+      submitted = true;
+      sent();
     },
     true,
   );
@@ -295,11 +309,12 @@ export function watchSignIns(target: Window, messages: SignInMessages): void {
     },
     true,
   );
-  // The chosen account fills only the field that asked, while it still shows and has the focus.
+  // The chosen account fills only the field that asked, while it still passes the checks that
+  // the list needed.
   messages.on('passwords.fill', (_event, fill) => {
     const field = asked;
     const fields =
-      field !== undefined && placeOf(field, false) !== undefined ? signInOf(field) : undefined;
+      field !== undefined && placeOf(field, askedByKey) !== undefined ? signInOf(field) : undefined;
     asked = undefined;
     if (typeof fill !== 'object' || fill === null || !('username' in fill) || !('password' in fill))
       return;
