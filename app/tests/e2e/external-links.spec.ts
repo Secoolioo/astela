@@ -72,6 +72,12 @@ async function frameOfAnotherSite(page: Page): Promise<Frame> {
   return frame;
 }
 
+/** The address of a server of another site that leads to a link to another program. */
+function redirector(link: string): string {
+  const other = server.origin.replace('127.0.0.1', 'localhost');
+  return `${other}/external-links.html?redirect=${encodeURIComponent(link)}`;
+}
+
 test('asks before a link opens an email program, and opens it only after Open', async () => {
   const browser = await launch();
   try {
@@ -189,6 +195,91 @@ test('names the frame of another site whose link opens a window, and never the p
     expect(await overlayAttached(browser)).toBe(false);
     expect(await opened(browser)).toEqual([]);
     expect((await shellState(browser.shell)).tabs).toHaveLength(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('names the server that redirects a frame of the page, only after a click in that site', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    const other = new URL((await frameOfAnotherSite(page)).url()).host;
+    const load = (link: string): Promise<void> =>
+      page.evaluate((src) => {
+        const frame = document.createElement('iframe');
+        frame.src = src;
+        document.body.append(frame);
+      }, redirector(link));
+    // A click on the page lets the server that the page loads a frame from ask nothing.
+    await page.locator('#script').click();
+    await load('tel:+4930111');
+    await page.waitForTimeout(1000);
+    expect(await overlayAttached(browser)).toBe(false);
+    // The same after a click in a frame of that site asks in its name, so the frame did redirect.
+    await page.frameLocator('#other-site').locator('#script').click();
+    await load('tel:+4930222');
+    const prompt = await question(browser, 'a phone app', other);
+    await expect(prompt).toContainText('tel:+4930222');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
+    expect(await opened(browser)).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('names the server that a link of the page leads through', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    const address = redirector('example-meeting:join/123');
+    await page.locator('#mail').evaluate((link, href) => link.setAttribute('href', href), address);
+    await page.locator('#mail').click();
+    const prompt = await question(browser, 'another program', new URL(address).host);
+    await expect(prompt).toContainText('example-meeting:join/123');
+    const open = prompt.getByRole('button', { name: 'Open' });
+    await expect(open).toBeEnabled();
+    await open.click();
+    await expect.poll(() => opened(browser)).toEqual(['example-meeting:join/123']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('asks for a link in a shadow root and one with the middle button beside a frame of another site', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    await frameOfAnotherSite(page);
+    await page.locator('#mail-shadow').click();
+    const prompt = await question(browser, 'an email program');
+    await expect(prompt).toContainText('mailto:shadow@example.com');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
+    await page.locator('#mail').click({ button: 'middle' });
+    await expect(prompt).toContainText('mailto:team@example.com?subject=Hello');
+    await prompt.getByRole('button', { name: 'Cancel' }).click();
+    await expect(prompt).toBeHidden();
+    expect((await shellState(browser.shell)).tabs).toHaveLength(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('marks a long address as shortened, and hands all of it to the system', async () => {
+  const browser = await launch();
+  try {
+    const page = await start(browser);
+    const address = `mailto:team@example.com?body=${'a'.repeat(300)}&bcc=other@example.com`;
+    await page.locator('#mail').evaluate((link, href) => link.setAttribute('href', href), address);
+    await page.locator('#mail').click();
+    const prompt = await question(browser, 'an email program');
+    await expect(prompt).toContainText(`${address.slice(0, 299)}…`);
+    const open = prompt.getByRole('button', { name: 'Open' });
+    await expect(open).toBeEnabled();
+    await open.click();
+    await expect.poll(() => opened(browser)).toEqual([address]);
   } finally {
     await browser.close();
   }

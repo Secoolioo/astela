@@ -132,6 +132,27 @@ function navigate(contents: EventEmitter, url: string, origin: string): void {
   contents.emit('will-frame-navigate', { url, initiator: { origin } });
 }
 
+/**
+ * Lets the page itself, or a frame of it, load an address for a frame of an origin, which servers
+ * redirect to one address after the other.
+ */
+function redirect(
+  contents: EventEmitter,
+  origin: string | undefined,
+  isMainFrame: boolean,
+  ...addresses: string[]
+): void {
+  const details = {
+    frame: { frameTreeNodeId: isMainFrame ? 1 : 2 },
+    initiator: origin === undefined ? null : { origin },
+    isMainFrame,
+    isSameDocument: false,
+  };
+  for (const [at, url] of addresses.entries()) {
+    contents.emit(at === 0 ? 'did-start-navigation' : 'will-redirect', { ...details, url });
+  }
+}
+
 /** Lets a frame of an origin report a click on a link, as the frame preload does. */
 function click(contents: WebContents, url: string, origin: string): void {
   ipc.listeners.get('page.activation')?.({ sender: contents, senderFrame: { origin } }, url);
@@ -186,18 +207,18 @@ describe('linkOrigin', () => {
   it('names the frame that started the navigation to a link once, and else only a lone page', () => {
     const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
     navigate(contents, 'mailto:a@example.com', 'https://ads.example.net');
-    expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://ads.example.net');
+    expect(linkOrigin(contents, 'mailto:a@example.com')?.origin).toBe('https://ads.example.net');
     // A window that a script opens names no frame: only a page without other origins is named.
     expect(linkOrigin(contents, 'mailto:a@example.com')).toBeUndefined();
     const alone = pageWithFrames('https://example.com', 'https://example.com');
-    expect(linkOrigin(alone, 'mailto:a@example.com')).toBe('https://example.com');
+    expect(linkOrigin(alone, 'mailto:a@example.com')?.origin).toBe('https://example.com');
   });
 
   it('counts a click on a link and the navigation that it starts once', () => {
     const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
     click(contents, 'mailto:a@example.com', 'https://example.com');
     navigate(contents, 'mailto:a@example.com', 'https://example.com');
-    expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://example.com');
+    expect(linkOrigin(contents, 'mailto:a@example.com')?.origin).toBe('https://example.com');
     // The same address that a frame of another site opens next is not the page's.
     expect(linkOrigin(contents, 'mailto:a@example.com')).toBeUndefined();
     // The click lets only a frame of the origin that reported it use the input.
@@ -213,11 +234,88 @@ describe('linkOrigin', () => {
       click(contents, 'mailto:a@example.com', 'https://example.com');
       click(contents, 'mailto:b@example.com', 'https://example.com');
       now.mockReturnValue(1000 + activationLifespan);
-      expect(linkOrigin(contents, 'mailto:a@example.com')).toBe('https://example.com');
+      expect(linkOrigin(contents, 'mailto:a@example.com')?.origin).toBe('https://example.com');
       now.mockReturnValue(1001 + activationLifespan);
       expect(linkOrigin(contents, 'mailto:b@example.com')).toBeUndefined();
     } finally {
       now.mockRestore();
+    }
+  });
+
+  it('names the server that redirects a frame of the page, and needs a click in that site', () => {
+    const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown' });
+    redirect(contents, 'https://example.com', false, 'https://ads.example.net/a', 'tel:+1900');
+    const ads = { origin: 'https://ads.example.net', inputOrigin: 'https://ads.example.net' };
+    expect(linkOrigin(contents, 'tel:+1900')).toMatchObject(ads);
+    // The last of several servers leads to the program.
+    redirect(
+      contents,
+      'https://example.com',
+      false,
+      'https://other.example.org/a',
+      'https://ads.example.net/b',
+      'tel:+1900',
+    );
+    expect(linkOrigin(contents, 'tel:+1900')).toMatchObject(ads);
+  });
+
+  it('names the server that redirects the page, for the input of the frame that started it', () => {
+    const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+    redirect(contents, 'https://example.com', true, 'https://go.example.org/m', 'zoommtg://join');
+    expect(linkOrigin(contents, 'zoommtg://join')).toMatchObject({
+      origin: 'https://go.example.org',
+      inputOrigin: 'https://example.com',
+    });
+    redirect(
+      contents,
+      'https://ads.example.net',
+      true,
+      'https://go.example.org/m',
+      'zoommtg://join',
+    );
+    expect(linkOrigin(contents, 'zoommtg://join')).toMatchObject({
+      origin: 'https://go.example.org',
+      inputOrigin: 'https://ads.example.net',
+    });
+  });
+
+  it("lends no frame of another site the page's name through the page's own server", () => {
+    const contents = pageWithFrames('https://example.com', 'https://ads.example.net');
+    const address = 'https://example.com/out';
+    for (const whole of [true, false]) {
+      redirect(contents, 'https://ads.example.net', whole, address, 'tel:+1900');
+      expect(linkOrigin(contents, 'tel:+1900')?.origin).toBe('null');
+      redirect(contents, 'https://example.com', whole, address, 'tel:+1900');
+      expect(linkOrigin(contents, 'tel:+1900')).toMatchObject({
+        origin: 'https://example.com',
+        inputOrigin: 'https://example.com',
+      });
+    }
+  });
+
+  it('names nobody when it does not know who redirects, or who started the load of the page', () => {
+    // Without a frame of another origin, a link that nobody noted would count for the page.
+    const contents = pageWithFrames('https://example.com', 'https://example.com');
+    const frame = { frameTreeNodeId: 2 };
+    const initiator = { origin: 'https://example.com' };
+    const late = { url: 'tel:+1900', frame, initiator, isMainFrame: false };
+    contents.emit('will-redirect', late);
+    expect(linkOrigin(contents, 'tel:+1900')?.origin).toBe('null');
+    contents.emit('will-redirect', { ...late, frame: null });
+    expect(linkOrigin(contents, 'tel:+1900')?.origin).toBe('null');
+    // An address of the page itself, which it sets without a load, redirects nothing.
+    contents.emit('did-start-navigation', {
+      url: 'https://example.com/#part',
+      frame: { frameTreeNodeId: 3 },
+      isSameDocument: true,
+    });
+    contents.emit('will-redirect', { ...late, frame: { frameTreeNodeId: 3 } });
+    expect(linkOrigin(contents, 'tel:+1900')?.origin).toBe('null');
+    // A page that starts loading for a sandboxed frame, or for the address bar.
+    for (const from of ['null', undefined]) {
+      redirect(contents, from, true, 'https://go.example.org/m', 'tel:+1900');
+      expect(linkOrigin(contents, 'tel:+1900')?.origin).toBe('null');
     }
   });
 });

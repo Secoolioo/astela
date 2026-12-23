@@ -114,6 +114,12 @@ export class FixtureServer {
       const file = name.replace(/[^a-z0-9.-]/gi, '');
       const answer = (): void => {
         served.answered = Date.now();
+        // With ?redirect=, the server leads to that address instead of showing the fixture.
+        const to = new URL(request.url ?? '/', 'http://x').searchParams.get('redirect');
+        if (to !== null) {
+          response.writeHead(302, { location: to }).end();
+          return;
+        }
         try {
           const body = readFileSync(join(fixtures, file));
           const headers = {

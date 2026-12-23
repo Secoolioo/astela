@@ -450,25 +450,28 @@ export function webRequests(options: WebRequestOptions): WebRequests {
     }
     return !activated && popups.block(url, opener);
   };
-  // Links to other programs ask in the window of the page, in the name of the site of the frame
-  // that follows them, and only after an input of a person that went to that site: a frame of
-  // another origin than the page's needs one that a frame of its origin reported itself.
+  // Links to other programs ask in the window of the page, in the name of the site that follows
+  // or redirects to them, and only after an input of a person that counts for it: that of another
+  // origin than the page's needs to be one that a frame of the origin reported itself.
   let linkPrompts: Promise<ExternalLinkPrompts> | undefined;
   const openExternalLink = (opener: WebContents, url: string): boolean => {
     const address = externalLinkAddress(url);
     if (address === undefined) return false;
     const window = windows.forTab(opener);
-    const origin = window === undefined ? undefined : linkOrigin(opener, url);
+    const link = window === undefined ? undefined : linkOrigin(opener, url);
     // A page that is no web page asks nothing, and neither does a frame without a web origin.
     const site =
-      origin === undefined || externalLinkSite(opener.getURL()) === undefined
+      link === undefined || externalLinkSite(opener.getURL()) === undefined
         ? undefined
-        : externalLinkSite(origin);
+        : externalLinkSite(link.origin);
     if (
       window !== undefined &&
-      origin !== undefined &&
+      link !== undefined &&
       site !== undefined &&
-      pageActivations.consume(opener, origin === opener.mainFrame.origin ? undefined : origin) &&
+      pageActivations.consume(
+        opener,
+        link.inputOrigin === opener.mainFrame.origin ? undefined : link.inputOrigin,
+      ) &&
       options.urlBlocked?.(url) !== true
     ) {
       linkPrompts ??= Promise.all([import('./external-link-prompt.ts'), windows.laterCode()]).then(

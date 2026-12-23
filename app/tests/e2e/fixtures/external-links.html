@@ -11,6 +11,11 @@
     <a id="phone" href="tel:+4930123456">Call</a>
     <a id="phone-spaces" href="tel:+49 30 1234567">Call the office</a>
     <a id="script" href="javascript:void(0)">Script link</a>
+    <div>
+      <template shadowrootmode="open">
+        <a id="mail-shadow" href="mailto:shadow@example.com" target="_blank">Write to a part</a>
+      </template>
+    </div>
     <button id="open-mail" onclick="window.open('mailto:window@example.com')">
       Open from script
     </button>

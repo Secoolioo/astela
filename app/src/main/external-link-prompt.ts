@@ -88,7 +88,7 @@ export function externalLinkPrompts(
           id: question.id,
           site: question.site,
           link: question.link,
-          address: question.url.slice(0, 300),
+          address: question.url.length > 300 ? `${question.url.slice(0, 299)}…` : question.url,
           ...paneOf(window, question.contents),
         },
         {
