@@ -98,7 +98,7 @@
   "dialog.updateFailedOther": "The update could not be checked or downloaded. Try again later.",
   "dialog.updatesOffByPolicy": "Your organization turned off updates.",
   "dialog.updatesFromSystem": "This installation gets its updates from the system or from your IT department.",
-  "dialog.updatesMoveToApplications": "Move {name} to the Applications folder and open it from there to get updates.",
+  "dialog.updatesMoveToApplications": "Quit {name}, move it to the Applications folder and open it from there to get updates. If you may not change that folder, a folder in your home folder works too.",
   "dialog.updatesNoKeys": "This build cannot verify updates, so it does not update itself.",
   "reader.readingTime": "{minutes} min read",
   "reader.truncated": "This is the first part of the page. Close the reader view to read the rest.",

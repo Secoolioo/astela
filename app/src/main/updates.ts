@@ -51,28 +51,14 @@ export function startUpdates(deps: UpdateDependencies): UpdateController {
 }
 
 /**
- * Whether people can write to a file or a folder.
- * @param path - The file or the folder.
- */
-function canWrite(path: string): boolean {
-  try {
-    accessSync(path, constants.W_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Why people cannot replace the app of macOS that runs, if they cannot; the log then says so.
  * Squirrel installs an update without the password of an administrator only when they can
  * write to the app and to its folder, which they may not where IT installed the browser for
  * every user. Nobody can write to a read-only volume, such as the disk image or the copy that
  * macOS runs of an app opened where it was downloaded (App Translocation), where the error is
  * `EROFS`. Only the error tells the two apart, as an external drive that people can write to
- * is below `/Volumes` too. Moved to Applications, such an app updates itself only for people
- * who may write there, such as the administrators of the Mac; standard users may not, so they
- * would need an administrator to move it and still get no updates.
+ * is below `/Volumes` too. Moved to a folder that people can write to, such an app updates
+ * itself: the administrators of the Mac may write to Applications, everyone to their home folder.
  * @param exe - The executable of the browser, in `Contents/MacOS` of the app.
  * @param logger - Logger.
  */
@@ -88,7 +74,7 @@ function readOnlyReason(exe: string, logger: Logger): UpdateServiceOptions['read
       error: String(error),
     });
     const readOnlyVolume = error instanceof Error && 'code' in error && error.code === 'EROFS';
-    return readOnlyVolume && canWrite('/Applications') ? 'volume' : 'permissions';
+    return readOnlyVolume ? 'volume' : 'permissions';
   }
 }
 

@@ -152,9 +152,9 @@ describe('showAbout', () => {
       if (platform !== undefined) Object.defineProperty(process, 'platform', platform);
     }
     expect(boxes.map(updateLine)).toEqual([
-      'Move Astela to the Applications folder and open it from there to get updates.',
-      'Move Astela to the Applications folder and open it from there to get updates.',
-      'Verschiebe Astela in den Ordner „Programme“ und öffne es dort, damit es Updates erhält.',
+      'Quit Astela, move it to the Applications folder and open it from there to get updates. If you may not change that folder, a folder in your home folder works too.',
+      'Quit Astela, move it to the Applications folder and open it from there to get updates. If you may not change that folder, a folder in your home folder works too.',
+      'Beende Astela, verschiebe es in den Ordner „Programme“ und öffne es dort, damit es Updates erhält. Wenn du diesen Ordner nicht ändern darfst, geht auch ein Ordner in deinem Benutzerordner.',
     ]);
   });
 

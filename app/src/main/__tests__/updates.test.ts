@@ -108,8 +108,6 @@ describe('createUpdateService', () => {
 
   it('asks to move an app of macOS on a read-only volume to Applications, rather than leave it to IT', () => {
     const log = new RingBufferLogSink(20);
-    // An administrator of the Mac may write to Applications, where the app then updates itself.
-    mac.writable.add(mac.folder);
     // Started from its disk image, the app is on a read-only volume.
     startFrom(join('/', 'Volumes', 'Astela'), 'EROFS');
     expect(made(log)).toEqual(moveToApplications);
@@ -124,19 +122,6 @@ describe('createUpdateService', () => {
     // updates itself.
     startFrom(join('/', 'Volumes', 'Drive'));
     expect(made(log)).toEqual({ kind: 'idle' });
-  });
-
-  it('leaves an app of macOS on a read-only volume to IT for people who may not write to Applications', () => {
-    const log = new RingBufferLogSink(20);
-    // A standard user of the Mac needs an administrator to move the app to Applications, and
-    // may not write to it there either, so moving it would bring no updates.
-    startFrom(join('/', 'Volumes', 'Astela'), 'EROFS');
-    expect(made(log)).toEqual(fromIT);
-    startFrom(translocated, 'EROFS');
-    expect(made(log)).toEqual(fromIT);
-    expect(
-      log.records.filter((record) => String(record.fields?.['error']).includes('EROFS')),
-    ).toHaveLength(2);
   });
 
   it('tells a read-only volume from an app that people may not change by the error, not by the folder', () => {
